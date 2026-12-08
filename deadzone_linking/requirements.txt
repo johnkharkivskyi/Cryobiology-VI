@@ -1,0 +1,9 @@
+# Core dependencies (required for both linking_logic and pipeline)
+numpy>=1.24.0
+opencv-python>=4.8.0
+tifffile>=2023.7.10
+scipy>=1.10.0
+
+# Optional: required only for full inference pipeline (pipeline/link_zones_lsm.py)
+torch>=2.1.0
+instanseg-torch>=0.0.9
