@@ -11,10 +11,11 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from cell_count.cell_count_math import (
+from src.cell_count.cell_count_math import (
     mean_cell_volume,
     relative_cell_volume_variance,
 )
+from src.project_paths import PROCESSED_DATA_DIR, RESULTS_DIR
 
 
 def get_mask_properties(
@@ -129,7 +130,7 @@ def load_profile_areas(path: Path) -> np.ndarray:
     if not path.is_file():
         raise FileNotFoundError(
             f"Cell-profile areas not found: {path}. Run "
-            "`python -m cell_count.get_cell_size` first."
+            "`python -m src.cell_count.get_cell_size` first."
         )
     frame = pd.read_csv(path)
     if "area_um2" not in frame.columns:
@@ -276,9 +277,9 @@ def main(argv: list[str] | None = None) -> int:
         description="Estimate spheroid cell count from volume and cell-size distributions."
     )
     parser.add_argument("--id", required=True, help="Dataset ID, for example 002.")
-    parser.add_argument("--dir", type=Path, default=Path("new_masks"))
-    parser.add_argument("--meta_dir", type=Path, default=Path("processed_data"))
-    parser.add_argument("--output", type=Path, default=Path("results"))
+    parser.add_argument("--dir", type=Path, default=PROCESSED_DATA_DIR / "masks")
+    parser.add_argument("--meta_dir", type=Path, default=PROCESSED_DATA_DIR)
+    parser.add_argument("--output", type=Path, default=RESULTS_DIR)
     parser.add_argument(
         "--deadzone-masks",
         type=Path,

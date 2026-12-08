@@ -7,7 +7,20 @@ import sys
 from pathlib import Path
 
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.project_paths import (
+    DEADZONE_WEIGHTS_PATH,
+    PROCESSED_DATA_DIR,
+    RAW_DATA_DIR,
+    RESULTS_DIR,
+)
+
+
+PROJECT_DIR = PROJECT_ROOT
+SRC_DIR = Path(__file__).resolve().parent
 STACK_FILE_PATTERN = re.compile(r"zst_(\d{3})\.lsm$", re.IGNORECASE)
 
 
@@ -20,8 +33,8 @@ def get_raw_dirs(raw_dir=None):
         return [path.resolve()]
 
     return [
-        (PROJECT_DIR / "raw_data").resolve(),
-        (PROJECT_DIR / "Spheroids" / "raw_data").resolve(),
+        RAW_DATA_DIR.resolve(),
+        (PROJECT_DIR / "data" / "Spheroids" / "raw_data").resolve(),
     ]
 
 
@@ -84,14 +97,14 @@ def run_pipeline(
     start_stack=1,
     end_stack=30,
     raw_dir=None,
-    output_dir="results",
+    output_dir=RESULTS_DIR,
     stop_on_error=False,
     with_3d=False,
     dry_run=False,
     cell_device=None,
     cell_cv_3d=0.0,
     packing_fraction=1.0,
-    deadzone_weights="models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
+    deadzone_weights=DEADZONE_WEIGHTS_PATH,
 ):
     if not 1 <= start_stack <= end_stack <= 30:
         raise ValueError("Номери стеків мають бути в діапазоні 1..30, а --start не може перевищувати --end.")
@@ -132,7 +145,7 @@ def run_pipeline(
         output_path = PROJECT_DIR / output_path
     output_path.mkdir(parents=True, exist_ok=True)
 
-    processed_dir = PROJECT_DIR / "processed_data"
+    processed_dir = PROCESSED_DATA_DIR
     masks_dir = processed_dir / "masks"
     green_dir = processed_dir / "green"
     red_dir = processed_dir / "red"
@@ -150,7 +163,7 @@ def run_pipeline(
     ]
     if with_3d:
         required_scripts.append("3d_reconstruction/3D_reconstruct.py")
-    missing_scripts = [name for name in required_scripts if not (PROJECT_DIR / name).is_file()]
+    missing_scripts = [name for name in required_scripts if not (SRC_DIR / name).is_file()]
     if missing_scripts:
         print("[ПОМИЛКА] Не знайдено скрипти: " + ", ".join(missing_scripts))
         return 1
@@ -167,7 +180,7 @@ def run_pipeline(
         command = [
             python,
             "-m",
-            "preprocessing.file_prep",
+            "src.preprocessing.file_prep",
             "--raw_dir",
             str(source_path),
             "--processed_dir",
@@ -196,7 +209,7 @@ def run_pipeline(
                 return 1
             continue
         cell_size_command = [
-            python, "-m", "cell_count.get_cell_size",
+            python, "-m", "src.cell_count.get_cell_size",
             "--id", stack_id,
             "--dir", str(green_dir),
             "--meta_dir", str(processed_dir),
@@ -208,7 +221,7 @@ def run_pipeline(
             (
                 "Створення масок",
                 [
-                    python, "-m", "preprocessing.get_masks",
+                    python, "-m", "src.preprocessing.get_masks",
                     "--img_dir", str(green_dir),
                     "--output_dir", str(masks_dir),
                     "--id", stack_id,
@@ -221,7 +234,7 @@ def run_pipeline(
             (
                 "Сегментація та з'єднання мертвих зон",
                 [
-                    python, "-m", "dead_zones.link_zones_lsm",
+                    python, "-m", "src.dead_zones.link_zones_lsm",
                     "--lsm", str(stack_sources[stack_num]),
                     "--files", f"zst_{stack_id}",
                     "--weights", str(deadzone_weights_path),
@@ -231,7 +244,7 @@ def run_pipeline(
             (
                 "Підрахунок клітин",
                 [
-                    python, "-m", "cell_count.count_cells",
+                    python, "-m", "src.cell_count.count_cells",
                     "--id", stack_id,
                     "--dir", str(masks_dir),
                     "--meta_dir", str(processed_dir),
@@ -245,7 +258,7 @@ def run_pipeline(
             (
                 "Підрахунок ядер із червоним маркером",
                 [
-                    python, "-m", "cell_count.count_red",
+                    python, "-m", "src.cell_count.count_red",
                     "--id", stack_id,
                     "--red_dir", str(red_dir),
                     "--masks_dir", str(masks_dir),
@@ -255,7 +268,7 @@ def run_pipeline(
             (
                 "Зведення за профілями",
                 [
-                    python, "-m", "cell_count.summarize_cells",
+                    python, "-m", "src.cell_count.summarize_cells",
                     "--id", stack_id,
                     "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
                     "--output", str(output_path),
@@ -264,7 +277,7 @@ def run_pipeline(
             (
                 "Оцінювання методом Монте-Карло",
                 [
-                    python, "-m", "cell_count.mc_cells",
+                    python, "-m", "src.cell_count.mc_cells",
                     "--analysis", str(output_path / f"{stack_id}_analysis.csv"),
                     "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
                     "--cell-cv-3d", str(cell_cv_3d),
@@ -278,7 +291,7 @@ def run_pipeline(
                     "3D-реконструкція (інтерактивне вікно)",
                     [
                         python,
-                        str(PROJECT_DIR / "3d_reconstruction" / "3D_reconstruct.py"),
+                        str(SRC_DIR / "3d_reconstruction" / "3D_reconstruct.py"),
                         "--dir", str(processed_dir),
                         "--masks_dir", str(masks_dir),
                         "--nuclei_masks_dir", str(output_path / "nuclei_masks_2d"),
@@ -313,7 +326,7 @@ def run_pipeline(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Обробка стеків мікроскопії 001..030 зі збереженням результатів у results."
+        description="Обробка стеків мікроскопії 001..030 зі збереженням результатів у data/results."
     )
     parser.add_argument("--start", type=int, default=1, help="Перший номер стека (за замовчуванням 1)")
     parser.add_argument("--end", type=int, default=1, help="Останній номер стека (за замовчуванням 30)")
@@ -321,9 +334,9 @@ def main():
         "--raw-dir",
         type=str,
         default=None,
-        help="Папка з .lsm; за замовчуванням використовуються raw_data і Spheroids\\raw_data",
+        help="Папка з .lsm; за замовчуванням використовуються data/raw_data і data/Spheroids/raw_data",
     )
-    parser.add_argument("--results-dir", type=str, default="results", help="Папка з результатами")
+    parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR, help="Папка з результатами")
     parser.add_argument("--stop-on-error", action="store_true", help="Зупинитися після першої помилки")
     parser.add_argument(
         "--with-3d",
@@ -352,7 +365,8 @@ def main():
     )
     parser.add_argument(
         "--deadzone-weights",
-        default="models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
+        type=Path,
+        default=DEADZONE_WEIGHTS_PATH,
         help="Шлях до ваг моделі виявлення мертвих зон.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Показати знайдені стеки без запуску обробки")

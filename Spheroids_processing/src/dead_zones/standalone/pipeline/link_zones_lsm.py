@@ -39,13 +39,13 @@ from scipy import ndimage
 CONFIG: Dict[str, Any] = {
     # --- Paths ---
     # Directory containing .lsm z-stack files (e.g. zst_001.lsm).
-    "lsm_dir": "raw_data_lsm",
+    "lsm_dir": "data/raw_data",
 
     # Path to trained InstanSeg checkpoint (.pth).
-    "weights_path": "models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
+    "weights_path": "data/models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
 
     # Output directory for results.
-    "out_dir": "results_lsm",
+    "out_dir": "data/results_lsm",
 
     # --- Stack filter ---
     # List of stack numbers/names to process (empty list [] = process all).

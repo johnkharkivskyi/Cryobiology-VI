@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from src.project_paths import RESULTS_DIR
+
 
 def summarize_profiles(areas_csv: Path) -> dict[str, float | int]:
     """Return profile count and diameter statistics from get_cell_size output."""
@@ -35,9 +37,9 @@ def main() -> None:
     parser.add_argument(
         "--areas",
         type=Path,
-        help="CSV with area_um2 values (default: results/cell_areas_zst_<id>.csv)",
+        help="CSV with area_um2 values (default: data/results/cell_areas_zst_<id>.csv)",
     )
-    parser.add_argument("--output", type=Path, default=Path("results"))
+    parser.add_argument("--output", type=Path, default=RESULTS_DIR)
     args = parser.parse_args()
 
     areas_csv = args.areas or args.output / f"cell_areas_zst_{args.id}.csv"

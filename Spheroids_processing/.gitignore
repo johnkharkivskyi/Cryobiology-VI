@@ -8,7 +8,7 @@ venv/
 .ruff_cache/
 .ipynb_checkpoints/
 
-# Local data and generated results. Keep directory structure with .gitkeep only.
+# Local data and generated results under data/. Keep directory structure with .gitkeep only.
 **/raw_data/**
 !**/raw_data/**/
 !**/raw_data/**/.gitkeep
@@ -31,5 +31,7 @@ venv/
 *.ckpt
 *.log
 
-# Local reference material kept beside the spheroid datasets
-/Spheroids/KB.pdf
+# Ignore all data payloads, including future date folders, but keep their structure.
+/data/**
+!/data/**/
+!/data/**/.gitkeep

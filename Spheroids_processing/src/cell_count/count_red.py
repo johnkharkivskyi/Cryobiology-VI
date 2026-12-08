@@ -6,6 +6,8 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from src.project_paths import PROCESSED_DATA_DIR, RESULTS_DIR
+
 
 class NucleiCounter:
     """Threshold and label red-channel nuclei with connected components."""
@@ -110,9 +112,9 @@ def main(argv: list[str] | None = None) -> int:
         description="Count red-labelled nuclei using each slice's matching spheroid mask."
     )
     parser.add_argument("--id", type=str, required=True, help="Z-stack ID (e.g. 001).")
-    parser.add_argument("--red_dir", type=Path, default=Path("processed_data/red"))
-    parser.add_argument("--masks_dir", type=Path, default=Path("processed_data/masks"))
-    parser.add_argument("--out_dir", type=Path, default=Path("results"))
+    parser.add_argument("--red_dir", type=Path, default=PROCESSED_DATA_DIR / "red")
+    parser.add_argument("--masks_dir", type=Path, default=PROCESSED_DATA_DIR / "masks")
+    parser.add_argument("--out_dir", type=Path, default=RESULTS_DIR)
     args = parser.parse_args(argv)
 
     image_paths = sorted(args.red_dir.glob(f"zst_{args.id}_*.tif"))

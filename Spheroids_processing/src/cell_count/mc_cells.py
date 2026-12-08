@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from cell_count.cell_count_math import cell_volume_moments
+from src.cell_count.cell_count_math import cell_volume_moments
 
 
 MAX_BOOTSTRAP_VALUES = 131_072

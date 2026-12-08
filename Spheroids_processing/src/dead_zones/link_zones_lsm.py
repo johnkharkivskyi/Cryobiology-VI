@@ -1,17 +1,18 @@
 """
 ================================================================================
-link_zones_masks — 3D dead-zone linking & volumetric quantification from .lsm
-                   z-stacks and pre-made 2D masks / YOLO polygon labels
+link_zones_lsm — End-to-end 3D dead-zone segmentation & linking from .lsm
+                 z-stacks using InstanSeg + connectivity graph linking
 ================================================================================
 
 FILE STRUCTURE:
-  [1] CONFIG & SETTINGS          — paths, stack filter, linking parameters.
-  [2] LSM & MASK I/O             — load .lsm stack + voxel size (µm) and
-                                   pre-made 2D masks (.txt YOLO or .tif/.png).
-  [3] CORE LOGIC: GRAPH LINKING  — 2D zone graph + DSU connected components.
-  [4] VOLUME & MORPHOMETRY       — dead-zone volumes & % of total cell volume.
-  [5] VISUALIZATION & EXPORT     — slice overlays, montage.png, CSV tables.
-  [6] PIPELINE & CLI             — main entry point & CLI.
+  [1] CONFIG & SETTINGS          — paths, stack filter, model & graph params.
+  [2] LSM I/O & METADATA         — load .lsm z-stack (ZCYX) & voxel size (µm).
+  [3] INSTANSEG INFERENCE        — load InstanSeg weights, run per-slice 2D
+                                   dead-zone segmentation & spheroid mask.
+  [4] CORE LOGIC: GRAPH LINKING  — 2D zone graph + DSU connected components.
+  [5] VOLUME & MORPHOMETRY       — dead-zone volumes & % of total cell volume.
+  [6] VISUALIZATION & EXPORT     — slice overlays, montage.png, CSV tables.
+  [7] PIPELINE & CLI             — main entry point & CLI.
 ================================================================================
 """
 from __future__ import annotations
@@ -27,7 +28,10 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 import cv2
 import numpy as np
 import tifffile
+import torch
 from scipy import ndimage
+
+from src.project_paths import DEADZONE_WEIGHTS_PATH, RAW_DATA_DIR, RESULTS_DIR
 
 
 # ============================================================================ #
@@ -37,31 +41,30 @@ from scipy import ndimage
 CONFIG: Dict[str, Any] = {
     # --- Paths ---
     # Directory containing .lsm z-stack files (e.g. zst_001.lsm).
-    "lsm_dir": "raw_data_lsm",
+    "lsm_dir": str(RAW_DATA_DIR),
 
-    # Directory containing pre-made 2D dead-zone annotations per slice:
-    #   - YOLO polygon labels: <stack>_<slice>.txt
-    #   - or 2D mask images:   <stack>_<slice>*.tif / .png
-    "masks_dir": "masks",
+    # Path to trained InstanSeg checkpoint (.pth).
+    "weights_path": str(DEADZONE_WEIGHTS_PATH),
 
     # Output directory for results.
-    "out_dir": "results_linking",
+    "out_dir": str(RESULTS_DIR / "deadzones"),
 
     # --- Stack filter ---
     # List of stack numbers/names to process (empty list [] = process all).
     # Examples: [1], [1, 6, 7], ["zst_001"]
-    "files": [],
+    "files": [1, 2],
 
     # --- LSM channel mapping ---
+    # Composite input expected by InstanSeg (3 channels: [BF, max(G, BF), BF]):
     "green_channel": 0,          # dead-zone fluorescence channel index
     "brightfield_channel": 1,    # brightfield / greyscale channel index
     # Fluorescence channels used to estimate total cell/spheroid volume:
     "cell_fluo_channels": (0, 2),
 
-    # --- Mask options ---
-    # Set True if input .tif/.png masks are binary (0/255) and need
-    # connected-component splitting within each slice.
-    "binary_input": False,
+    # --- InstanSeg model architecture ---
+    "model_in_channels": 3,
+    "model_pixel_size": 1.0,     # µm/px used during training
+    "min_zone_area_px": 20,      # discard tiny predicted fragments
 
     # --- Graph linking parameters ---
     "max_gap": 1,                # max slice gap (1 checks z->z+1 and z->z+2)
@@ -75,7 +78,7 @@ CONFIG: Dict[str, Any] = {
 
 
 # ============================================================================ #
-# [2] LSM & MASK I/O
+# [2] LSM I/O & METADATA
 # ============================================================================ #
 
 def normalize_stack_name(item: Union[int, str]) -> str:
@@ -120,8 +123,8 @@ def load_lsm_stack(
         lsm_path: Path,
 ) -> Tuple[np.ndarray, Optional[Tuple[float, float, float]]]:
     """
-    Load an .lsm z-stack as (Z, C, H, W) array and extract voxel size
-    (vx, vy, vz) in micrometers from LSM metadata.
+    Load an .lsm z-stack as (Z, C, H, W) uint8/uint16 array and extract
+    voxel size (vx, vy, vz) in micrometers from LSM metadata.
     """
     with tifffile.TiffFile(str(lsm_path)) as tif:
         arr = tif.asarray()
@@ -134,9 +137,12 @@ def load_lsm_stack(
             vy = meta.get("VoxelSizeY")
             vz = meta.get("VoxelSizeZ")
             if vx and vy and vz:
+                # LSM metadata stores voxel dimensions in meters -> convert to µm
                 voxel_size = (float(vx) * 1e6, float(vy) * 1e6, float(vz) * 1e6)
 
+    # Normalise array layout to (Z, C, H, W)
     if arr.ndim == 3:
+        # (Z, H, W) -> add channel axis
         arr = arr[:, np.newaxis, :, :]
     elif arr.ndim == 4:
         if axes == "ZCYX":
@@ -153,85 +159,119 @@ def load_lsm_stack(
     return arr, voxel_size
 
 
-def _parse_yolo_label(txt_path: Path, img_h: int, img_w: int) -> np.ndarray:
-    """Parse a YOLO polygon label (.txt) into a 2D int32 instance mask."""
-    mask = np.zeros((img_h, img_w), dtype=np.int32)
-    if not txt_path.exists():
-        return mask
-    text = txt_path.read_text(encoding="utf-8").strip()
-    if not text:
-        return mask
+# ============================================================================ #
+# [3] INSTANSEG INFERENCE & SPHEROID SEGMENTATION
+# ============================================================================ #
 
-    label_id = 0
-    for line in text.splitlines():
-        parts = line.strip().split()
-        if len(parts) < 7:
-            continue
-        coords = list(map(float, parts[1:]))
-        if len(coords) % 2 != 0:
-            coords = coords[:-1]
-        pts_px = np.array(coords, dtype=np.float64).reshape(-1, 2)
-        pts_px[:, 0] *= img_w
-        pts_px[:, 1] *= img_h
-        label_id += 1
-        cv2.fillPoly(mask, [np.round(pts_px).astype(np.int32)], int(label_id))
+def load_instanseg_model(weights_path: Union[str, Path],
+                         in_channels: int = 3,
+                         model_pixel_size: float = 1.0,
+                         device: Optional[str] = None):
+    """
+    Load an InstanSeg_UNet checkpoint (.pth) and wrap it in InstanSeg
+    TorchScript inference runner.
+    """
+    from instanseg.inference_class import InstanSeg
+    from instanseg.utils.loss.instanseg_loss import (
+        InstanSeg_Torchscript,
+        ProbabilityNet,
+    )
+    from instanseg.utils.models.InstanSeg_UNet import InstanSeg_UNet
 
-    return mask
+    w_path = Path(weights_path)
+    if not w_path.exists():
+        raise FileNotFoundError(f"Model weights not found: {w_path}")
 
+    ckpt = torch.load(str(w_path), map_location="cpu", weights_only=False)
+    sd = ckpt["model_state_dict"] if "model_state_dict" in ckpt else ckpt
 
-def _read_mask_image(path: Path, binary_input: bool = False) -> np.ndarray:
-    """Read a 2D mask image (.tif/.tiff/.png) as int32 instance mask."""
-    if path.suffix.lower() in (".tif", ".tiff"):
-        arr = np.squeeze(tifffile.imread(str(path)))
+    unet = InstanSeg_UNet(
+        in_channels=in_channels,
+        out_channels=[2, 2, 1],
+        layers=[256, 128, 64, 32],
+    )
+    unet_sd = {k: v for k, v in sd.items() if not k.startswith("pixel_classifier.")}
+    unet.load_state_dict(unet_sd, strict=True)
+
+    pc_sd = {
+        k.replace("pixel_classifier.", ""): v
+        for k, v in sd.items()
+        if k.startswith("pixel_classifier.")
+    }
+    if pc_sd:
+        emb_dim = int(pc_sd["fc1.weight"].shape[1])
+        width = int(pc_sd["fc1.weight"].shape[0])
+        pc = ProbabilityNet(embedding_dim=emb_dim, width=width)
+        pc.load_state_dict(pc_sd, strict=True)
+        unet.pixel_classifier = pc
+        n_sigma = emb_dim - 2
     else:
-        arr = np.squeeze(cv2.imread(str(path), cv2.IMREAD_UNCHANGED))
-    if arr is None or arr.ndim != 2:
-        raise ValueError(f"{path.name}: expected 2D mask")
-    if binary_input:
-        arr = cv2.connectedComponents((arr > 0).astype(np.uint8), connectivity=8)[1]
-    return arr.astype(np.int32)
+        n_sigma = 2
+
+    ts_model = InstanSeg_Torchscript(
+        model=unet,
+        cells_and_nuclei=False,
+        pixel_size=model_pixel_size,
+        n_sigma=n_sigma,
+        dim_coords=2,
+        backbone_dim_in=in_channels,
+    )
+    ts_model.eval()
+    scripted = torch.jit.script(ts_model)
+
+    return InstanSeg(model_type=scripted, device=device, verbosity=0)
 
 
-def load_masks_for_stack(masks_dir: Union[str, Path],
-                         stack: str,
-                         num_slices: int,
-                         img_h: int,
-                         img_w: int,
-                         binary_input: bool = False) -> List[np.ndarray]:
+def make_composite_slice(slice_cyx: np.ndarray,
+                         green_ch: int = 0,
+                         bf_ch: int = 1) -> np.ndarray:
     """
-    Load pre-made 2D masks (YOLO .txt or .tif/.png) for each slice 1..num_slices.
-    Missing slice files are treated as empty (all-zero) masks.
+    Build the 3-channel composite image (3, H, W) expected by the model:
+      [brightfield, max(green, brightfield), brightfield]
     """
-    m_dir = Path(masks_dir)
-    if not m_dir.exists():
-        raise FileNotFoundError(f"Masks directory not found: {m_dir}")
+    C = slice_cyx.shape[0]
+    if C == 1:
+        ch = slice_cyx[0]
+        return np.stack([ch, ch, ch], axis=0)
+    bf = slice_cyx[bf_ch] if bf_ch < C else slice_cyx[0]
+    gr = slice_cyx[green_ch] if green_ch < C else slice_cyx[0]
+    return np.stack([bf, np.maximum(gr, bf), bf], axis=0)
 
-    pattern = re.compile(rf"^{re.escape(stack)}_(\d+)")
-    slice_files: Dict[int, Path] = {}
-    for item in m_dir.iterdir():
-        m = pattern.match(item.stem)
-        if m and item.suffix.lower() in (".txt", ".tif", ".tiff", ".png"):
-            slice_files[int(m.group(1))] = item
 
-    if not slice_files:
-        raise FileNotFoundError(
-            f"No mask/label files found for stack '{stack}' in {masks_dir}"
-        )
-
+def segment_deadzones_lsm(runner,
+                          lsm_zcyx: np.ndarray,
+                          pixel_size_um: float,
+                          green_ch: int = 0,
+                          bf_ch: int = 1,
+                          min_area_px: int = 20) -> List[np.ndarray]:
+    """Run InstanSeg on each slice of the z-stack and return 2D int32 masks."""
+    Z = lsm_zcyx.shape[0]
     masks: List[np.ndarray] = []
-    for s_no in range(1, num_slices + 1):
-        f_path = slice_files.get(s_no)
-        if f_path is None:
-            masks.append(np.zeros((img_h, img_w), dtype=np.int32))
-        elif f_path.suffix.lower() == ".txt":
-            masks.append(_parse_yolo_label(f_path, img_h, img_w))
-        else:
-            mask = _read_mask_image(f_path, binary_input=binary_input)
-            if mask.shape != (img_h, img_w):
-                mask = cv2.resize(
-                    mask, (img_w, img_h), interpolation=cv2.INTER_NEAREST
-                )
-            masks.append(mask)
+
+    for z in range(Z):
+        comp = make_composite_slice(lsm_zcyx[z], green_ch=green_ch, bf_ch=bf_ch)
+        with torch.no_grad():
+            pred = runner.eval_small_image(
+                comp,
+                pixel_size=pixel_size_um,
+                return_image_tensor=False,
+            )
+        inst = np.squeeze(pred.numpy()).astype(np.int32)
+
+        # Filter out tiny noisy fragments and re-index 1..K cleanly
+        if min_area_px > 0 and inst.max() > 0:
+            counts = np.bincount(inst.ravel())
+            keep = counts >= min_area_px
+            keep[0] = False
+            lut = np.zeros(len(counts), dtype=np.int32)
+            new_id = 0
+            for lab in range(1, len(counts)):
+                if keep[lab]:
+                    new_id += 1
+                    lut[lab] = new_id
+            inst = lut[inst]
+
+        masks.append(inst)
 
     return masks
 
@@ -276,7 +316,7 @@ def estimate_cell_mask_3d(lsm_zcyx: np.ndarray,
 
 
 # ============================================================================ #
-# [3] CORE LOGIC: GRAPH LINKING
+# [4] CORE LOGIC: GRAPH LINKING
 # ============================================================================ #
 
 class DisjointSetUnion:
@@ -430,7 +470,7 @@ def link_zones_graph(masks: Sequence[np.ndarray],
 
 
 # ============================================================================ #
-# [4] VOLUME & MORPHOMETRY
+# [5] VOLUME & MORPHOMETRY
 # ============================================================================ #
 
 def measure_deadzone_volumes(
@@ -448,10 +488,12 @@ def measure_deadzone_volumes(
     unit = "um" if voxel_size else "px"
     vol_col = f"volume_{unit}3"
 
+    # Total cell volume (ensure it covers any detected dead zones)
     combined_cell = cell_mask_3d | (labels3d > 0)
     total_cell_voxels = int(np.sum(combined_cell))
     total_cell_volume = float(total_cell_voxels * voxel_vol)
 
+    Z = labels3d.shape[0]
     num_zones = int(labels3d.max())
 
     total_dz_voxels = int(np.sum(labels3d > 0))
@@ -499,7 +541,7 @@ def measure_deadzone_volumes(
 
 
 # ============================================================================ #
-# [5] VISUALIZATION & EXPORT
+# [6] VISUALIZATION & EXPORT
 # ============================================================================ #
 
 _COLOR_CACHE: Dict[int, Tuple[int, int, int]] = {}
@@ -515,24 +557,12 @@ def get_color_for_zone(zone_id: int) -> Tuple[int, int, int]:
     return _COLOR_CACHE[zone_id]
 
 
-def make_composite_slice(slice_cyx: np.ndarray,
-                         green_ch: int = 0,
-                         bf_ch: int = 1) -> np.ndarray:
-    """Build 3-channel composite [BF, max(G, BF), BF] for visualization."""
-    C = slice_cyx.shape[0]
-    if C == 1:
-        ch = slice_cyx[0]
-        return np.stack([ch, ch, ch], axis=0)
-    bf = slice_cyx[bf_ch] if bf_ch < C else slice_cyx[0]
-    gr = slice_cyx[green_ch] if green_ch < C else slice_cyx[0]
-    return np.stack([bf, np.maximum(gr, bf), bf], axis=0)
-
-
 def render_slice_overlay(comp_chw: np.ndarray,
                          label_2d: np.ndarray,
                          title: str,
                          alpha: float = 0.45) -> np.ndarray:
     """Overlay coloured dead-zone masks and contours onto a composite slice."""
+    # comp_chw is [BF, max(G, BF), BF] -> convert to BGR for OpenCV
     rgb = np.transpose(comp_chw, (1, 2, 0))
     bgr = cv2.cvtColor(rgb.astype(np.uint8), cv2.COLOR_RGB2BGR)
 
@@ -583,14 +613,27 @@ def export_stack_results(out_dir: Union[str, Path],
                          montage_cols: int = 5) -> Path:
     """
     Save results for a stack:
-      1) overlays/   — individual slice PNGs
-      2) montage.png — all active slices on one image
-      3) zones.csv   — per-zone volume & % of cell volume + TOTAL row
+      1) masks/      — binary dead-zone TIFF for every slice
+      2) overlays/   — individual slice PNGs
+      3) montage.png — all active slices on one image
+      4) zones.csv   — per-zone volume & % of cell volume + TOTAL row
     """
     stack_out = Path(out_dir) / stack
     overlays_dir = stack_out / "overlays"
+    masks_dir = stack_out / "masks"
     overlays_dir.mkdir(parents=True, exist_ok=True)
+    masks_dir.mkdir(parents=True, exist_ok=True)
 
+    # Save a binary mask for every slice so downstream volume analysis can
+    # subtract only dead-zone pixels that overlap the spheroid mask.
+    for z, s_no in enumerate(slice_numbers):
+        deadzone_mask = (labels3d[z] > 0).astype(np.uint8) * 255
+        tifffile.imwrite(
+            str(masks_dir / f"{stack}_{s_no:03d}.tif"),
+            deadzone_mask,
+        )
+
+    # 1. Overlays + montage tiles
     tiles: List[np.ndarray] = []
     for z, s_no in enumerate(slice_numbers):
         has_zones = bool(np.any(labels3d[z] > 0))
@@ -603,6 +646,7 @@ def export_stack_results(out_dir: Union[str, Path],
         cv2.imwrite(str(overlays_dir / f"slice_{s_no:03d}.png"), overlay)
         tiles.append(cv2.resize(overlay, (320, 320), interpolation=cv2.INTER_AREA))
 
+    # 2. Montage
     if tiles:
         while len(tiles) % montage_cols != 0:
             tiles.append(np.zeros_like(tiles[0]))
@@ -613,6 +657,7 @@ def export_stack_results(out_dir: Union[str, Path],
         montage = np.concatenate(rows, axis=0)
         cv2.imwrite(str(stack_out / "montage.png"), montage)
 
+    # 3. Per-zone CSV + TOTAL row
     summary_row = stats["summary"]
     meta = stats["meta"]
     unit = meta["unit"]
@@ -636,15 +681,15 @@ def export_stack_results(out_dir: Union[str, Path],
 
 
 # ============================================================================ #
-# [6] PIPELINE & CLI
+# [7] PIPELINE & CLI
 # ============================================================================ #
 
 def run_pipeline(config_dict: Optional[Dict[str, Any]] = None,
                  **kwargs) -> List[Dict[str, Any]]:
     """
-    Main pipeline: load .lsm z-stacks and pre-made 2D masks/labels, link 2D
-    dead zones into 3D objects, measure volumes & % of cell volume, and export
-    overlays, montage, and CSV tables.
+    Main pipeline: load .lsm z-stacks, run InstanSeg 2D segmentation per slice,
+    link 2D dead zones into 3D objects, measure volumes & % of cell volume,
+    and export overlays, montage, and CSV tables.
     """
     cfg = dict(CONFIG)
     if config_dict:
@@ -664,29 +709,35 @@ def run_pipeline(config_dict: Optional[Dict[str, Any]] = None,
         )
         return []
 
+    print(f"Loading InstanSeg weights from {cfg['weights_path']}...")
+    runner = load_instanseg_model(
+        weights_path=cfg["weights_path"],
+        in_channels=int(cfg.get("model_in_channels", 3)),
+        model_pixel_size=float(cfg.get("model_pixel_size", 1.0)),
+    )
+
     print(f"Processing {len(lsm_files)} .lsm stack(s)...")
     summary_list: List[Dict[str, Any]] = []
 
     for lsm_path in lsm_files:
         stack = normalize_stack_name(lsm_path.stem)
         lsm_zcyx, voxel_size = load_lsm_stack(lsm_path)
-        Z, _, H, W = lsm_zcyx.shape
+        Z = lsm_zcyx.shape[0]
         slice_numbers = list(range(1, Z + 1))
 
-        # 1. Load pre-made 2D masks/labels
-        masks = load_masks_for_stack(
-            masks_dir=cfg["masks_dir"],
-            stack=stack,
-            num_slices=Z,
-            img_h=H,
-            img_w=W,
-            binary_input=bool(cfg.get("binary_input", False)),
+        px_size_um = voxel_size[0] if voxel_size else float(
+            cfg.get("model_pixel_size", 1.0)
         )
 
-        # Skip stacks with no dead zones
-        if not any(np.any(m > 0) for m in masks):
-            print(f"[{stack}] Zones: 0 — skipped")
-            continue
+        # 1. Per-slice InstanSeg inference
+        masks = segment_deadzones_lsm(
+            runner=runner,
+            lsm_zcyx=lsm_zcyx,
+            pixel_size_um=px_size_um,
+            green_ch=int(cfg.get("green_channel", 0)),
+            bf_ch=int(cfg.get("brightfield_channel", 1)),
+            min_area_px=int(cfg.get("min_zone_area_px", 20)),
+        )
 
         # 2. 3D graph linking
         graph_res = link_zones_graph(
@@ -696,10 +747,6 @@ def run_pipeline(config_dict: Optional[Dict[str, Any]] = None,
             min_overlap_px=int(cfg.get("min_overlap_px", 1)),
             min_overlap_frac=float(cfg.get("min_overlap_frac", 0.0)),
         )
-
-        if graph_res["n_objects"] == 0:
-            print(f"[{stack}] Zones: 0 — skipped")
-            continue
 
         # 3. Estimate total cell/spheroid volume from fluorescence channels
         cell_mask_3d = estimate_cell_mask_3d(
@@ -779,8 +826,8 @@ if __name__ == "__main__":
         help="Folder containing .lsm z-stack files",
     )
     parser.add_argument(
-        "--masks", dest="masks_dir", default=None,
-        help="Folder containing 2D masks (.tif/.png) or YOLO polygon .txt labels",
+        "--weights", dest="weights_path", default=None,
+        help="Path to InstanSeg checkpoint (.pth)",
     )
     parser.add_argument(
         "--out", dest="out_dir", default=None,
@@ -789,10 +836,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--gap", dest="max_gap", type=int, default=None,
         help="Maximum slice gap for 3D linking (default: 1)",
-    )
-    parser.add_argument(
-        "--binary", dest="binary_input", action="store_true", default=None,
-        help="Split binary 0/255 mask images into connected components per slice",
     )
     args = parser.parse_args()
 

@@ -9,6 +9,8 @@ import numpy as np
 from scipy import stats
 from instanseg import InstanSeg
 
+from src.project_paths import PROCESSED_DATA_DIR, RESULTS_DIR
+
 
 def extract_object_areas(labeled_output: np.ndarray) -> np.ndarray:
     """Return foreground component areas in pixels, excluding small objects."""
@@ -80,7 +82,7 @@ def get_expected_cell_area(
     meta_dir_path: str | Path,
     dataset_id: str,
     sigma_multiplier: float = 1.5,
-    out_dir_path: str | Path = "results",
+    out_dir_path: str | Path = RESULTS_DIR,
     device: str | None = None,
 ) -> float:
     """Segment every slice once and write CSV areas plus the robust mean area."""
@@ -156,11 +158,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dir",
         type=Path,
-        default=Path("processed_data/green"),
+        default=PROCESSED_DATA_DIR / "green",
         help="Directory containing green-channel images.",
     )
-    parser.add_argument("--meta_dir", type=Path, default=Path("processed_data"))
-    parser.add_argument("--out_dir", type=Path, default=Path("results"))
+    parser.add_argument("--meta_dir", type=Path, default=PROCESSED_DATA_DIR)
+    parser.add_argument("--out_dir", type=Path, default=RESULTS_DIR)
     parser.add_argument("--sigma", type=float, default=1.5)
     parser.add_argument(
         "--device",

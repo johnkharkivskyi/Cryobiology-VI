@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from cell_count.count_cells import calculate_stack, get_mask_properties
+from src.cell_count.count_cells import calculate_stack, get_mask_properties
 
 
 class DeadzoneVolumeCorrectionTests(unittest.TestCase):
