@@ -11,7 +11,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.cell_count.cell_count_math import cell_volume_moments
+from src.cell_count.cell_count_math import (
+    cell_volume_moments,
+    _estimate_3d_cell_params_with_status,
+)
 
 
 MAX_BOOTSTRAP_VALUES = 131_072
@@ -23,15 +26,21 @@ def simulate_cell_counts(
     packing_fraction: float = 1.0,
     iterations: int = 20_000,
     seed: int = 0,
-    cell_cv_3d: float = 0.0,
-) -> dict[str, float]:
-    """Bootstrap profile sizes and draw N from the theory's normal approximation."""
+    cell_cv_3d: float | None = None,
+) -> dict[str, float | str]:
+    """Bootstrap profile sizes and draw N from the theory's normal approximation.
+
+    The 3D parameters are fitted once; bootstrap changes to the mean 2D
+    diameter scale the fitted 3D mean while its estimated CV stays fixed.
+    """
     areas = np.asarray(profile_areas_um2, dtype=float)
     if not np.isfinite(spheroid_volume_um3) or spheroid_volume_um3 <= 0:
         raise ValueError("Spheroid volume must be finite and positive.")
     if not np.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
         raise ValueError("Packing fraction must be in the interval (0, 1].")
-    if not np.isfinite(cell_cv_3d) or cell_cv_3d < 0:
+    if cell_cv_3d is not None and (
+        not np.isfinite(cell_cv_3d) or cell_cv_3d < 0
+    ):
         raise ValueError("3D cell-diameter CV must be finite and non-negative.")
     if areas.ndim != 1 or len(areas) < 2:
         raise ValueError("At least two cell-profile areas are required.")
@@ -41,6 +50,16 @@ def simulate_cell_counts(
         raise ValueError("Monte Carlo iterations must be at least one.")
 
     profile_diameters_2d = 2.0 * np.sqrt(areas / np.pi)
+    reference_mean_diameter_2d = float(profile_diameters_2d.mean())
+    (
+        mean_diameter_3d_um,
+        estimated_cell_cv_3d,
+        cv_estimation_method,
+    ) = _estimate_3d_cell_params_with_status(profile_diameters_2d)
+    if cell_cv_3d is None:
+        cell_cv_3d = estimated_cell_cv_3d
+    else:
+        cv_estimation_method = "explicit --cell-cv-3d override"
     rng = np.random.default_rng(seed)
     expected_counts = np.empty(iterations, dtype=float)
     count_variances = np.empty(iterations, dtype=float)
@@ -62,9 +81,13 @@ def simulate_cell_counts(
             replace=True,
         )
         mean_diameter_2d_um = bootstrap_diameters.mean(axis=1)
-        mean_diameter_3d_um = 4.0 / np.pi * mean_diameter_2d_um
+        bootstrap_mean_diameter_3d_um = (
+            mean_diameter_3d_um
+            * mean_diameter_2d_um
+            / reference_mean_diameter_2d
+        )
         mean_cell_volume_um3, cv_cell_volume_squared = cell_volume_moments(
-            mean_diameter_3d_um, cell_cv_3d
+            bootstrap_mean_diameter_3d_um, cell_cv_3d
         )
         expected_count = (
             packing_fraction * spheroid_volume_um3 / mean_cell_volume_um3
@@ -79,6 +102,8 @@ def simulate_cell_counts(
 
     low, median, high = np.percentile(simulated_counts, [2.5, 50.0, 97.5])
     return {
+        "cell_cv_3d": float(cell_cv_3d),
+        "cell_cv_estimation_method": cv_estimation_method,
         "bootstrap_expected_count": float(expected_counts.mean()),
         "mean_theoretical_variance": float(count_variances.mean()),
         "parameter_uncertainty_sd": float(expected_counts.std(ddof=0)),
@@ -132,10 +157,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--cell-cv-3d",
         type=float,
-        default=0.0,
+        default=None,
         help=(
-            "3D cell-diameter CV from independent measurements; default 0 "
-            "assumes equal-sized cells."
+            "Optional override for the automatically estimated 3D cell-diameter CV."
         ),
     )
     parser.add_argument("--B", type=int, default=20_000, help="Monte Carlo draws.")
@@ -156,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Spheroid volume (fixed): {volume_um3:.2f} um^3")
     print(f"Cell profiles bootstrapped: {len(profile_areas_um2)}")
     print(f"Packing fraction P: {args.packing:.3f}")
-    print(f"3D cell-diameter CV: {args.cell_cv_3d:.5f}")
+    print(f"3D cell-diameter CV: {result['cell_cv_3d']:.5f}")
+    print(f"3D cell-diameter CV estimation: {result['cell_cv_estimation_method']}")
     print("2D profile sizes are not used as a proxy for the 3D cell-size CV.")
     print(
         "Mean E[N] across bootstrap samples: "

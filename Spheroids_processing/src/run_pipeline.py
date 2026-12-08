@@ -102,13 +102,15 @@ def run_pipeline(
     with_3d=False,
     dry_run=False,
     cell_device=None,
-    cell_cv_3d=0.0,
+    cell_cv_3d=None,
     packing_fraction=1.0,
     deadzone_weights=DEADZONE_WEIGHTS_PATH,
 ):
     if not 1 <= start_stack <= end_stack <= 30:
         raise ValueError("Номери стеків мають бути в діапазоні 1..30, а --start не може перевищувати --end.")
-    if not math.isfinite(cell_cv_3d) or cell_cv_3d < 0:
+    if cell_cv_3d is not None and (
+        not math.isfinite(cell_cv_3d) or cell_cv_3d < 0
+    ):
         raise ValueError("--cell-cv-3d має бути скінченним невід'ємним числом.")
     if not math.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
         raise ValueError("--packing має бути в інтервалі (0, 1].")
@@ -249,7 +251,11 @@ def run_pipeline(
                     "--dir", str(masks_dir),
                     "--meta_dir", str(processed_dir),
                     "--output", str(output_path),
-                    "--cell-cv-3d", str(cell_cv_3d),
+                    *(
+                        ["--cell-cv-3d", str(cell_cv_3d)]
+                        if cell_cv_3d is not None
+                        else []
+                    ),
                     "--packing", str(packing_fraction),
                     "--deadzone-masks",
                     str(output_path / "deadzones" / f"zst_{stack_id}" / "masks"),
@@ -280,7 +286,11 @@ def run_pipeline(
                     python, "-m", "src.cell_count.mc_cells",
                     "--analysis", str(output_path / f"{stack_id}_analysis.csv"),
                     "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
-                    "--cell-cv-3d", str(cell_cv_3d),
+                    *(
+                        ["--cell-cv-3d", str(cell_cv_3d)]
+                        if cell_cv_3d is not None
+                        else []
+                    ),
                     "--packing", str(packing_fraction),
                 ],
             ),
@@ -351,10 +361,9 @@ def main():
     parser.add_argument(
         "--cell-cv-3d",
         type=float,
-        default=0.0,
+        default=None,
         help=(
-            "CV діаметрів 3D-клітин за незалежними вимірюваннями; типове значення 0 "
-            "відповідає припущенню про однаковий розмір клітин."
+            "Необов'язкове перевизначення автоматично оціненого CV діаметрів 3D-клітин."
         ),
     )
     parser.add_argument(

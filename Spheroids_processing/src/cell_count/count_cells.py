@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from src.cell_count.cell_count_math import (
+    _estimate_3d_cell_params_with_status,
     mean_cell_volume,
     relative_cell_volume_variance,
 )
@@ -144,13 +145,15 @@ def calculate_stack(
     metadata_dir: Path,
     areas_csv: Path,
     packing_fraction: float = 1.0,
-    cell_cv_3d: float = 0.0,
+    cell_cv_3d: float | None = None,
     deadzone_masks_dir: Path | None = None,
-) -> tuple[pd.DataFrame, dict[str, float | int]]:
+) -> tuple[pd.DataFrame, dict[str, float | int | str]]:
     """Calculate geometric volume, expected cell count, and uncertainty."""
     if not np.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
         raise ValueError("Packing fraction must be in the interval (0, 1].")
-    if not np.isfinite(cell_cv_3d) or cell_cv_3d < 0:
+    if cell_cv_3d is not None and (
+        not np.isfinite(cell_cv_3d) or cell_cv_3d < 0
+    ):
         raise ValueError("3D cell-diameter CV must be finite and non-negative.")
 
     mask_files = sorted(masks_dir.glob(f"zst_{dataset_id}_*.tif"))
@@ -170,9 +173,17 @@ def calculate_stack(
     profile_count, mean_diameter_2d, cv_diameter = profile_diameter_statistics(
         profile_areas
     )
-    # This is the monodisperse-sphere Wicksell approximation, not a Saltykov
-    # inversion of the observed profile-size distribution.
-    mean_diameter_3d = 4.0 / np.pi * mean_diameter_2d   # 4.0 / np.pi This is the basic correction constant and it is advisable to replace it
+    (
+        mean_diameter_3d,
+        estimated_cell_cv_3d,
+        cv_estimation_method,
+    ) = _estimate_3d_cell_params_with_status(
+        2.0 * np.sqrt(profile_areas / np.pi)
+    )
+    if cell_cv_3d is None:
+        cell_cv_3d = estimated_cell_cv_3d
+    else:
+        cv_estimation_method = "explicit --cell-cv-3d override"
 
     slice_indices = []
     areas_px = []
@@ -249,12 +260,13 @@ def calculate_stack(
         analysis["Deadzone_Volume_um3"] = (
             per_slice_volume_before_correction - per_slice_volume
         )
-    summary: dict[str, float | int] = {
+    summary: dict[str, float | int | str] = {
         "profile_count": profile_count,
         "mean_diameter_2d_um": mean_diameter_2d,
         "mean_diameter_3d_um": mean_diameter_3d,
         "cv_diameter": cv_diameter,
         "cell_cv_3d": cell_cv_3d,
+        "cell_cv_estimation_method": cv_estimation_method,
         "cell_volume_um3": cell_volume_um3,
         "cv_cell_volume_squared": cv_cell_volume_squared,
         "spheroid_volume_um3": total_volume,
@@ -299,10 +311,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--cell-cv-3d",
         type=float,
-        default=0.0,
+        default=None,
         help=(
-            "3D cell-diameter CV from independent measurements; default 0 "
-            "assumes equal-sized cells and does not infer it from 2D profiles."
+            "Optional override for the automatically estimated 3D cell-diameter CV."
         ),
     )
     args = parser.parse_args(argv)
@@ -328,9 +339,10 @@ def main(argv: list[str] | None = None) -> int:
         f"Estimated spheroid volume: {result['spheroid_volume_um3']:.2f} um^3",
         f"Cell profiles used: {result['profile_count']}",
         f"Mean 2D profile diameter: {result['mean_diameter_2d_um']:.3f} um",
-        f"Approx. mean 3D cell diameter (monodisperse Wicksell): {result['mean_diameter_3d_um']:.3f} um",
+        f"Estimated mean 3D cell diameter: {result['mean_diameter_3d_um']:.3f} um",
         f"Observed 2D profile-diameter CV (descriptive only): {result['cv_diameter']:.5f}",
-        f"3D cell-diameter CV supplied to model: {result['cell_cv_3d']:.5f}",
+        f"3D cell-diameter CV used in model: {result['cell_cv_3d']:.5f}",
+        f"3D cell-diameter CV estimation: {result['cell_cv_estimation_method']}",
         f"Mean cell volume: {result['cell_volume_um3']:.2f} um^3",
         f"CV_V^2: {result['cv_cell_volume_squared']:.6f}",
         f"Packing fraction P: {result['packing_fraction']:.3f}",
@@ -340,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         f"Approximate normal 95% interval: [{result['ci95_low']:.2f}, {result['ci95_high']:.2f}]",
         f"Integer point estimate: {int(round(count_mean))}",
         "Abercrombie correction: not applied; optical thickness t is unavailable.",
-        "Note: no Saltykov/Wicksell distribution inversion is applied; the 3D mean diameter uses the monodisperse approximation.",
+        "Note: 3D parameters are estimated from 2D profiles with an Abel-projected lognormal model when the sample permits; otherwise the moment-based Wicksell fallback is used.",
     ]
     if "deadzone_volume_um3" in result:
         summary_lines.insert(
