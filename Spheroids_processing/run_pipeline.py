@@ -1,0 +1,379 @@
+import argparse
+import math
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+STACK_FILE_PATTERN = re.compile(r"zst_(\d{3})\.lsm$", re.IGNORECASE)
+
+
+def get_raw_dirs(raw_dir=None):
+    """Return raw-data folders in priority order."""
+    if raw_dir is not None:
+        path = Path(raw_dir)
+        if not path.is_absolute():
+            path = PROJECT_DIR / path
+        return [path.resolve()]
+
+    return [
+        (PROJECT_DIR / "raw_data").resolve(),
+        (PROJECT_DIR / "Spheroids" / "raw_data").resolve(),
+    ]
+
+
+def discover_stacks(raw_dirs, start_stack, end_stack):
+    """Find stack files, preferring the first raw-data folder on duplicates."""
+    stacks = {}
+    for raw_dir in raw_dirs:
+        if not raw_dir.is_dir():
+            continue
+        for path in sorted(raw_dir.glob("*.lsm")):
+            match = STACK_FILE_PATTERN.fullmatch(path.name)
+            if match:
+                stack_num = int(match.group(1))
+                if start_stack <= stack_num <= end_stack:
+                    stacks.setdefault(stack_num, path.resolve())
+    return stacks
+
+
+def run_step(label, command, log_path):
+    """Run one pipeline command and retain its output in the stack log."""
+    child_env = os.environ.copy()
+    child_env["PYTHONIOENCODING"] = "utf-8"
+    result = subprocess.run(
+        command,
+        cwd=PROJECT_DIR,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=child_env,
+        check=False,
+    )
+    output = result.stdout or ""
+    with log_path.open("a", encoding="utf-8") as log_file:
+        log_file.write(f"\n=== {label} ===\n")
+        log_file.write(f"$ {' '.join(command)}\n")
+        log_file.write(output)
+        if output and not output.endswith("\n"):
+            log_file.write("\n")
+
+    if result.returncode == 0:
+        print(f"[OK] {label}")
+        if output.strip():
+            excerpt = "\n".join(output.strip().splitlines()[-3:])
+            console_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+            print(excerpt.encode(console_encoding, errors="backslashreplace").decode(console_encoding))
+        return True, output
+
+    print(f"[ПОМИЛКА] Етап «{label}» завершився з кодом {result.returncode}.")
+    if output.strip():
+        excerpt = "\n".join(output.strip().splitlines()[-20:])
+        console_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(excerpt.encode(console_encoding, errors="backslashreplace").decode(console_encoding))
+    print(f"Повний журнал: {log_path}")
+    return False, output
+
+
+def run_pipeline(
+    start_stack=1,
+    end_stack=30,
+    raw_dir=None,
+    output_dir="results",
+    stop_on_error=False,
+    with_3d=False,
+    dry_run=False,
+    cell_device=None,
+    cell_cv_3d=0.0,
+    packing_fraction=1.0,
+    deadzone_weights="models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
+):
+    if not 1 <= start_stack <= end_stack <= 30:
+        raise ValueError("Номери стеків мають бути в діапазоні 1..30, а --start не може перевищувати --end.")
+    if not math.isfinite(cell_cv_3d) or cell_cv_3d < 0:
+        raise ValueError("--cell-cv-3d має бути скінченним невід'ємним числом.")
+    if not math.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
+        raise ValueError("--packing має бути в інтервалі (0, 1].")
+    deadzone_weights_path = Path(deadzone_weights)
+    if not deadzone_weights_path.is_absolute():
+        deadzone_weights_path = PROJECT_DIR / deadzone_weights_path
+
+    raw_dirs = get_raw_dirs(raw_dir)
+    stacks = discover_stacks(raw_dirs, start_stack, end_stack)
+    missing = [number for number in range(start_stack, end_stack + 1) if number not in stacks]
+
+    print(f"=== Обробка стеків {start_stack}..{end_stack} ===")
+    for raw_path in raw_dirs:
+        print(f"Джерело: {raw_path}")
+    print(f"Знайдено стеків: {len(stacks)} із {end_stack - start_stack + 1}")
+    for number, path in sorted(stacks.items()):
+        print(f"  {number:03d}: {path}")
+
+    if missing:
+        print("[ПОМИЛКА] Не знайдено вихідні файли для стеків: " + ", ".join(f"{n:03d}" for n in missing))
+        if stop_on_error:
+            return 1
+
+    if dry_run:
+        print("Перевірку завершено без запуску обробки (--dry-run).")
+        return 1 if missing else 0
+    if not deadzone_weights_path.is_file():
+        raise FileNotFoundError(
+            f"Не знайдено ваги моделі мертвих зон: {deadzone_weights_path}"
+        )
+
+    output_path = Path(output_dir)
+    if not output_path.is_absolute():
+        output_path = PROJECT_DIR / output_path
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    processed_dir = PROJECT_DIR / "processed_data"
+    masks_dir = processed_dir / "masks"
+    green_dir = processed_dir / "green"
+    red_dir = processed_dir / "red"
+    python = sys.executable
+
+    required_scripts = [
+        "file_prep.py",
+        "get_masks.py",
+        "get_cell_size.py",
+        "link_zones_lsm.py",
+        "count_cells.py",
+        "count_red.py",
+        "summarize_cells.py",
+        "mc_cells.py",
+    ]
+    if with_3d:
+        required_scripts.append("3D_reconstruct.py")
+    missing_scripts = [name for name in required_scripts if not (PROJECT_DIR / name).is_file()]
+    if missing_scripts:
+        print("[ПОМИЛКА] Не знайдено скрипти: " + ", ".join(missing_scripts))
+        return 1
+
+    failed_stacks = set(missing)
+    source_dirs = {}
+    stack_sources = {}
+    for number, path in stacks.items():
+        source_dirs.setdefault(path.parent, []).append(number)
+        stack_sources[number] = path.parent
+
+    # file_prep.py processes every .lsm in a folder, so run it once per source folder.
+    for source_path, numbers in source_dirs.items():
+        command = [
+            python,
+            str(PROJECT_DIR / "file_prep.py"),
+            "--raw_dir",
+            str(source_path),
+            "--processed_dir",
+            str(processed_dir),
+        ]
+        prep_log = output_path / f"preparation_{source_path.parent.name}_{source_path.name}.log"
+        prep_ok, _ = run_step(f"Підготовка вихідних файлів із {source_path}", command, prep_log)
+        if not prep_ok:
+            failed_stacks.update(numbers)
+            if stop_on_error:
+                return 1
+
+    for stack_num in sorted(stacks):
+        stack_id = f"{stack_num:03d}"
+        if stack_num in failed_stacks:
+            print(f"[ПРОПУСК] Стек {stack_id}: немає вихідних даних або підготовку не виконано.")
+            continue
+
+        print(f"\n=== Стек {stack_id} ===")
+        log_path = output_path / f"{stack_id}_pipeline.log"
+        slice_count = len(list(green_dir.glob(f"zst_{stack_id}_*.tif")))
+        if slice_count == 0:
+            print(f"[ПОМИЛКА] Для стека {stack_id} не створено TIFF-зрізи в {green_dir}.")
+            failed_stacks.add(stack_num)
+            if stop_on_error:
+                return 1
+            continue
+        cell_size_command = [
+            python, str(PROJECT_DIR / "get_cell_size.py"),
+            "--id", stack_id,
+            "--dir", str(green_dir),
+            "--meta_dir", str(processed_dir),
+            "--out_dir", str(output_path),
+        ]
+        if cell_device is not None:
+            cell_size_command.extend(["--device", cell_device])
+        commands = [
+            (
+                "Створення масок",
+                [
+                    python, str(PROJECT_DIR / "get_masks.py"),
+                    "--img_dir", str(green_dir),
+                    "--output_dir", str(masks_dir),
+                    "--id", stack_id,
+                ],
+            ),
+            (
+                "Сегментація та обчислення розміру клітини",
+                cell_size_command,
+            ),
+            (
+                "Сегментація та з'єднання мертвих зон",
+                [
+                    python, str(PROJECT_DIR / "link_zones_lsm.py"),
+                    "--lsm", str(stack_sources[stack_num]),
+                    "--files", f"zst_{stack_id}",
+                    "--weights", str(deadzone_weights_path),
+                    "--out", str(output_path / "deadzones"),
+                ],
+            ),
+            (
+                "Підрахунок клітин",
+                [
+                    python, str(PROJECT_DIR / "count_cells.py"),
+                    "--id", stack_id,
+                    "--dir", str(masks_dir),
+                    "--meta_dir", str(processed_dir),
+                    "--output", str(output_path),
+                    "--cell-cv-3d", str(cell_cv_3d),
+                    "--packing", str(packing_fraction),
+                    "--deadzone-masks",
+                    str(output_path / "deadzones" / f"zst_{stack_id}" / "masks"),
+                ],
+            ),
+            (
+                "Підрахунок ядер із червоним маркером",
+                [
+                    python, str(PROJECT_DIR / "count_red.py"),
+                    "--id", stack_id,
+                    "--red_dir", str(red_dir),
+                    "--masks_dir", str(masks_dir),
+                    "--out_dir", str(output_path),
+                ],
+            ),
+            (
+                "Зведення за профілями",
+                [
+                    python, str(PROJECT_DIR / "summarize_cells.py"),
+                    "--id", stack_id,
+                    "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
+                    "--output", str(output_path),
+                ],
+            ),
+            (
+                "Оцінювання методом Монте-Карло",
+                [
+                    python, str(PROJECT_DIR / "mc_cells.py"),
+                    "--analysis", str(output_path / f"{stack_id}_analysis.csv"),
+                    "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
+                    "--cell-cv-3d", str(cell_cv_3d),
+                    "--packing", str(packing_fraction),
+                ],
+            ),
+        ]
+        if with_3d:
+            commands.append(
+                (
+                    "3D-реконструкція (інтерактивне вікно)",
+                    [
+                        python, str(PROJECT_DIR / "3D_reconstruct.py"),
+                        "--dir", str(processed_dir),
+                        "--masks_dir", str(masks_dir),
+                        "--nuclei_masks_dir", str(output_path / "nuclei_masks_2d"),
+                        "--id", stack_id,
+                    ],
+                )
+            )
+
+        stack_ok = True
+        mc_output = ""
+        for label, command in commands:
+            step_ok, output = run_step(label, command, log_path)
+            if label == "Оцінювання методом Монте-Карло":
+                mc_output = output
+            if not step_ok:
+                stack_ok = False
+                break
+        if not stack_ok:
+            failed_stacks.add(stack_num)
+            if stop_on_error:
+                return 1
+            continue
+
+        mc_report = output_path / f"{stack_id}_mc_summary.txt"
+        mc_report.write_text(mc_output, encoding="utf-8")
+
+    successful = len(stacks) - len(failed_stacks.intersection(stacks))
+    print(f"\n=== Завершено: успішно {successful}, із помилками/пропусками {len(failed_stacks)} ===")
+    print(f"Результати: {output_path}")
+    return 1 if failed_stacks else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Обробка стеків мікроскопії 001..030 зі збереженням результатів у results."
+    )
+    parser.add_argument("--start", type=int, default=1, help="Перший номер стека (за замовчуванням 1)")
+    parser.add_argument("--end", type=int, default=1, help="Останній номер стека (за замовчуванням 30)")
+    parser.add_argument(
+        "--raw-dir",
+        type=str,
+        default=None,
+        help="Папка з .lsm; за замовчуванням використовуються raw_data і Spheroids\\raw_data",
+    )
+    parser.add_argument("--results-dir", type=str, default="results", help="Папка з результатами")
+    parser.add_argument("--stop-on-error", action="store_true", help="Зупинитися після першої помилки")
+    parser.add_argument(
+        "--with-3d",
+        action="store_true",
+        help="Додатково відкрити інтерактивну 3D-реконструкцію для кожного стека",
+    )
+    parser.add_argument(
+        "--cell-device",
+        default=None,
+        help="Пристрій для InstanSeg (наприклад cpu або cuda:0); за замовчуванням вибирається автоматично",
+    )
+    parser.add_argument(
+        "--cell-cv-3d",
+        type=float,
+        default=0.0,
+        help=(
+            "CV діаметрів 3D-клітин за незалежними вимірюваннями; типове значення 0 "
+            "відповідає припущенню про однаковий розмір клітин."
+        ),
+    )
+    parser.add_argument(
+        "--packing",
+        type=float,
+        default=1.0,
+        help="Коефіцієнт заповнення P з теорії (0 < P <= 1; типове значення 1.0).",
+    )
+    parser.add_argument(
+        "--deadzone-weights",
+        default="models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
+        help="Шлях до ваг моделі виявлення мертвих зон.",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Показати знайдені стеки без запуску обробки")
+    args = parser.parse_args()
+
+    try:
+        return run_pipeline(
+            start_stack=args.start,
+            end_stack=args.end,
+            raw_dir=args.raw_dir,
+            output_dir=args.results_dir,
+            stop_on_error=args.stop_on_error,
+            with_3d=args.with_3d,
+            dry_run=args.dry_run,
+            cell_device=args.cell_device,
+            cell_cv_3d=args.cell_cv_3d,
+            packing_fraction=args.packing,
+            deadzone_weights=args.deadzone_weights,
+        )
+    except (OSError, ValueError) as error:
+        print(f"[ПОМИЛКА] {error}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

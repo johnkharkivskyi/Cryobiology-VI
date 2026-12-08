@@ -1,0 +1,371 @@
+"""Estimate spheroid cell count from segmented volume and cell-profile sizes.
+
+The primary estimate follows the volumetric model in the theory document:
+E[N] = P * V_spheroid / E[V_cell]. The Abercrombie correction is provided
+for comparison but is not applied until optical section thickness is known.
+"""
+import argparse
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+
+from cell_count_math import (
+    mean_cell_volume,
+    relative_cell_volume_variance,
+)
+
+
+def get_mask_properties(
+    mask: np.ndarray,
+    deadzone_mask: np.ndarray | None = None,
+) -> tuple[np.ndarray, float]:
+    """Close small gaps, fill the segmented outline, and return its pixel area."""
+    if mask.ndim != 2:
+        raise ValueError("A spheroid mask must be a two-dimensional image.")
+    if deadzone_mask is not None and deadzone_mask.shape != mask.shape:
+        raise ValueError("Spheroid and dead-zone masks must have matching dimensions.")
+    if not np.any(mask):
+        return mask, 0.0
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    closed_mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(
+        closed_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    filled_mask = np.zeros_like(mask)
+    cv2.drawContours(
+        filled_mask, contours, -1, 255, thickness=cv2.FILLED
+    )
+    if deadzone_mask is not None:
+        filled_mask[deadzone_mask > 0] = 0
+    return filled_mask, float(np.count_nonzero(filled_mask))
+
+
+def read_voxel_size(path: Path) -> tuple[float, float, float]:
+    """Read x, y, z voxel spacing in micrometers from the prepared metadata."""
+    if not path.is_file():
+        raise FileNotFoundError(f"Voxel-size metadata not found: {path}")
+
+    values = [
+        float(line.strip())
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if len(values) < 3 or any(not np.isfinite(value) or value <= 0 for value in values[:3]):
+        raise ValueError(f"Expected three positive voxel sizes (x, y, z) in {path}")
+    return values[0], values[1], values[2]
+
+
+def profile_diameter_statistics(areas_um2: np.ndarray) -> tuple[int, float, float]:
+    """Return profile count, mean equivalent 2D diameter, and diameter CV."""
+    areas = np.asarray(areas_um2, dtype=float)
+    if areas.ndim != 1 or len(areas) < 2:
+        raise ValueError("At least two 2D cell-profile areas are required.")
+    if not np.isfinite(areas).all() or np.any(areas <= 0):
+        raise ValueError("Cell-profile areas must be finite and positive.")
+
+    diameters_2d = 2.0 * np.sqrt(areas / np.pi)
+    mean_diameter_2d = float(diameters_2d.mean())
+    cv_diameter = float(diameters_2d.std(ddof=1) / mean_diameter_2d)
+    return len(diameters_2d), mean_diameter_2d, cv_diameter
+
+
+def integrate_spheroid_volume(
+    slice_indices: np.ndarray,
+    areas_px: np.ndarray,
+    voxel_x_um: float,
+    voxel_y_um: float,
+    voxel_z_um: float,
+) -> tuple[float, np.ndarray]:
+    """Integrate measured cross-sectional areas with the trapezoidal rule."""
+    indices = np.asarray(slice_indices, dtype=float)
+    areas = np.asarray(areas_px, dtype=float) * voxel_x_um * voxel_y_um
+    if indices.ndim != 1 or areas.ndim != 1 or len(indices) != len(areas):
+        raise ValueError("Slice indices and areas must be one-dimensional and aligned.")
+    if len(indices) < 2:
+        raise ValueError("At least two z-slices are required to estimate volume.")
+    if not np.isfinite(indices).all() or not np.isfinite(areas).all() or np.any(areas < 0):
+        raise ValueError("Slice indices and areas must be finite; areas cannot be negative.")
+    if np.any(np.diff(indices) <= 0):
+        raise ValueError("Slice indices must be strictly increasing.")
+    if any(not np.isfinite(value) or value <= 0 for value in (voxel_x_um, voxel_y_um, voxel_z_um)):
+        raise ValueError("Voxel sizes must be finite and positive.")
+
+    z_positions_um = indices * voxel_z_um
+    interval_volumes = (
+        (areas[:-1] + areas[1:])
+        * 0.5
+        * np.diff(z_positions_um)
+    )
+    per_slice_volume = np.zeros(len(areas), dtype=float)
+    per_slice_volume[:-1] += interval_volumes * 0.5
+    per_slice_volume[1:] += interval_volumes * 0.5
+    return float(interval_volumes.sum()), per_slice_volume
+
+
+def abercrombie_correct_profile_count(
+    profile_count: float,
+    z_step_um: float,
+    mean_diameter_3d_um: float,
+    optical_thickness_um: float,
+) -> float:
+    """Calculate the theory's Abercrombie-corrected 2D profile count.
+
+    Formula used: N_2D_sum * h_step / (mean_D_3D + t). The theory document's
+    worked example gives the reciprocal factor, so confirm the convention
+    before enabling this calculation.
+    """
+    values = (profile_count, z_step_um, mean_diameter_3d_um, optical_thickness_um)
+    if any(not np.isfinite(value) for value in values):
+        raise ValueError("Abercrombie parameters must be finite.")
+    if profile_count < 0 or z_step_um <= 0 or mean_diameter_3d_um <= 0 or optical_thickness_um < 0:
+        raise ValueError("Invalid Abercrombie parameters.")
+    return profile_count * z_step_um / (mean_diameter_3d_um + optical_thickness_um)
+
+
+def load_profile_areas(path: Path) -> np.ndarray:
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Cell-profile areas not found: {path}. Run get_cell_size.py first."
+        )
+    frame = pd.read_csv(path)
+    if "area_um2" not in frame.columns:
+        raise ValueError(f"{path} must contain an 'area_um2' column.")
+    return pd.to_numeric(frame["area_um2"], errors="coerce").to_numpy(dtype=float)
+
+
+def calculate_stack(
+    masks_dir: Path,
+    dataset_id: str,
+    metadata_dir: Path,
+    areas_csv: Path,
+    packing_fraction: float = 1.0,
+    cell_cv_3d: float = 0.0,
+    deadzone_masks_dir: Path | None = None,
+) -> tuple[pd.DataFrame, dict[str, float | int]]:
+    """Calculate geometric volume, expected cell count, and uncertainty."""
+    if not np.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
+        raise ValueError("Packing fraction must be in the interval (0, 1].")
+    if not np.isfinite(cell_cv_3d) or cell_cv_3d < 0:
+        raise ValueError("3D cell-diameter CV must be finite and non-negative.")
+
+    mask_files = sorted(masks_dir.glob(f"zst_{dataset_id}_*.tif"))
+    if len(mask_files) < 2:
+        raise FileNotFoundError(
+            f"At least two mask slices are required for {dataset_id} in {masks_dir}."
+        )
+    if deadzone_masks_dir is not None and not deadzone_masks_dir.is_dir():
+        raise FileNotFoundError(
+            f"Dead-zone masks directory not found: {deadzone_masks_dir}"
+        )
+
+    x_um, y_um, z_um = read_voxel_size(
+        metadata_dir / f"voxel_size_zst_{dataset_id}.txt"
+    )
+    profile_areas = load_profile_areas(areas_csv)
+    profile_count, mean_diameter_2d, cv_diameter = profile_diameter_statistics(
+        profile_areas
+    )
+    # This is the monodisperse-sphere Wicksell approximation, not a Saltykov
+    # inversion of the observed profile-size distribution.
+    mean_diameter_3d = 4.0 / np.pi * mean_diameter_2d   # 4.0 / np.pi This is the basic correction constant and it is advisable to replace it
+
+    slice_indices = []
+    areas_px = []
+    gross_areas_px = []
+    deadzone_areas_px = []
+    for mask_file in mask_files:
+        try:
+            slice_index = int(mask_file.stem.rsplit("_", 1)[1])
+        except ValueError as error:
+            raise ValueError(f"Cannot read z-slice index from {mask_file.name}") from error
+        mask = cv2.imread(str(mask_file), cv2.IMREAD_GRAYSCALE)
+        if mask is None:
+            raise OSError(f"Could not read mask image: {mask_file}")
+        _, gross_area_px = get_mask_properties(mask)
+        area_px = gross_area_px
+        deadzone_area_px = 0.0
+        if deadzone_masks_dir is not None:
+            deadzone_path = deadzone_masks_dir / mask_file.name
+            if not deadzone_path.is_file():
+                raise FileNotFoundError(
+                    f"Dead-zone mask not found for slice {slice_index}: {deadzone_path}"
+                )
+            deadzone_mask = cv2.imread(
+                str(deadzone_path), cv2.IMREAD_GRAYSCALE
+            )
+            if deadzone_mask is None:
+                raise OSError(f"Could not read dead-zone mask: {deadzone_path}")
+            _, area_px = get_mask_properties(mask, deadzone_mask)
+            deadzone_area_px = gross_area_px - area_px
+        slice_indices.append(slice_index)
+        areas_px.append(area_px)
+        gross_areas_px.append(gross_area_px)
+        deadzone_areas_px.append(deadzone_area_px)
+
+    if deadzone_masks_dir is not None:
+        volume_before_correction, per_slice_volume_before_correction = (
+            integrate_spheroid_volume(
+                np.asarray(slice_indices),
+                np.asarray(gross_areas_px),
+                x_um,
+                y_um,
+                z_um,
+            )
+        )
+    total_volume, per_slice_volume = integrate_spheroid_volume(
+        np.asarray(slice_indices), np.asarray(areas_px), x_um, y_um, z_um
+    )
+    if total_volume <= 0:
+        raise ValueError(f"No segmented spheroid volume found for dataset {dataset_id}.")
+    cell_volume_um3 = mean_cell_volume(mean_diameter_3d, cell_cv_3d)
+    cv_cell_volume_squared = relative_cell_volume_variance(cell_cv_3d)
+    expected_count = packing_fraction * total_volume / cell_volume_um3
+    count_variance = expected_count * cv_cell_volume_squared
+    count_sd = float(np.sqrt(count_variance))
+
+    pixel_area_um2 = x_um * y_um
+    analysis = pd.DataFrame(
+        {
+            "Slice": slice_indices,
+            "Method": ["MeasuredMask"] * len(slice_indices),
+            "Final_Area_um2": np.asarray(areas_px) * pixel_area_um2,
+            "Cells": packing_fraction * per_slice_volume / cell_volume_um3,
+            "Volume": per_slice_volume,
+        }
+    )
+    if deadzone_masks_dir is not None:
+        analysis["Final_Area_before_deadzone_um2"] = (
+            np.asarray(gross_areas_px) * pixel_area_um2
+        )
+        analysis["Deadzone_Area_um2"] = (
+            np.asarray(deadzone_areas_px) * pixel_area_um2
+        )
+        analysis["Volume_before_deadzone_um3"] = per_slice_volume_before_correction
+        analysis["Deadzone_Volume_um3"] = (
+            per_slice_volume_before_correction - per_slice_volume
+        )
+    summary: dict[str, float | int] = {
+        "profile_count": profile_count,
+        "mean_diameter_2d_um": mean_diameter_2d,
+        "mean_diameter_3d_um": mean_diameter_3d,
+        "cv_diameter": cv_diameter,
+        "cell_cv_3d": cell_cv_3d,
+        "cell_volume_um3": cell_volume_um3,
+        "cv_cell_volume_squared": cv_cell_volume_squared,
+        "spheroid_volume_um3": total_volume,
+        "packing_fraction": packing_fraction,
+        "expected_count": expected_count,
+        "count_variance": count_variance,
+        "count_sd": count_sd,
+        "ci95_low": max(0.0, expected_count - 1.96 * count_sd),
+        "ci95_high": expected_count + 1.96 * count_sd,
+        "z_step_um": z_um,
+    }
+    if deadzone_masks_dir is not None:
+        summary["spheroid_volume_before_deadzone_um3"] = volume_before_correction
+        summary["deadzone_volume_um3"] = volume_before_correction - total_volume
+    return analysis, summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Estimate spheroid cell count from volume and cell-size distributions."
+    )
+    parser.add_argument("--id", required=True, help="Dataset ID, for example 002.")
+    parser.add_argument("--dir", type=Path, default=Path("new_masks"))
+    parser.add_argument("--meta_dir", type=Path, default=Path("processed_data"))
+    parser.add_argument("--output", type=Path, default=Path("results"))
+    parser.add_argument(
+        "--deadzone-masks",
+        type=Path,
+        help="Directory containing matching per-slice binary dead-zone TIFF masks.",
+    )
+    parser.add_argument(
+        "--areas",
+        type=Path,
+        help="CSV of 2D profile areas; defaults to <output>/cell_areas_zst_<id>.csv.",
+    )
+    parser.add_argument(
+        "--packing",
+        type=float,
+        default=1.0,
+        help="Коефіцієнт заповнення P за теорією (0 < P <= 1; без інших даних рекомендовано 1.0).",
+    )
+    parser.add_argument(
+        "--cell-cv-3d",
+        type=float,
+        default=0.0,
+        help=(
+            "3D cell-diameter CV from independent measurements; default 0 "
+            "assumes equal-sized cells and does not infer it from 2D profiles."
+        ),
+    )
+    args = parser.parse_args(argv)
+    areas_csv = args.areas or args.output / f"cell_areas_zst_{args.id}.csv"
+
+    analysis, result = calculate_stack(
+        args.dir,
+        args.id,
+        args.meta_dir,
+        areas_csv,
+        args.packing,
+        args.cell_cv_3d,
+        args.deadzone_masks,
+    )
+    args.output.mkdir(parents=True, exist_ok=True)
+    analysis_path = args.output / f"{args.id}_analysis.csv"
+    analysis.to_csv(analysis_path, index=False)
+
+    count_mean = float(result["expected_count"])
+    count_sd = float(result["count_sd"])
+    summary_lines = [
+        f"Dataset: {args.id}",
+        f"Estimated spheroid volume: {result['spheroid_volume_um3']:.2f} um^3",
+        f"Cell profiles used: {result['profile_count']}",
+        f"Mean 2D profile diameter: {result['mean_diameter_2d_um']:.3f} um",
+        f"Approx. mean 3D cell diameter (monodisperse Wicksell): {result['mean_diameter_3d_um']:.3f} um",
+        f"Observed 2D profile-diameter CV (descriptive only): {result['cv_diameter']:.5f}",
+        f"3D cell-diameter CV supplied to model: {result['cell_cv_3d']:.5f}",
+        f"Mean cell volume: {result['cell_volume_um3']:.2f} um^3",
+        f"CV_V^2: {result['cv_cell_volume_squared']:.6f}",
+        f"Packing fraction P: {result['packing_fraction']:.3f}",
+        f"Expected cell count E[N]: {count_mean:.2f}",
+        f"Cell-count variance D(N): {result['count_variance']:.2f}",
+        f"Cell-count standard deviation: {count_sd:.2f}",
+        f"Approximate normal 95% interval: [{result['ci95_low']:.2f}, {result['ci95_high']:.2f}]",
+        f"Integer point estimate: {int(round(count_mean))}",
+        "Abercrombie correction: not applied; optical thickness t is unavailable.",
+        "Note: no Saltykov/Wicksell distribution inversion is applied; the 3D mean diameter uses the monodisperse approximation.",
+    ]
+    if "deadzone_volume_um3" in result:
+        summary_lines.insert(
+            2,
+            f"Dead-zone volume subtracted: {result['deadzone_volume_um3']:.2f} um^3",
+        )
+        summary_lines.insert(
+            3,
+            "Spheroid volume before dead-zone correction: "
+            f"{result['spheroid_volume_before_deadzone_um3']:.2f} um^3",
+        )
+    summary_path = args.output / f"{args.id}_summary.txt"
+    summary_path.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+
+    # Enable only after confirming microscope optical thickness t and resolving
+        # the formula/example discrepancy in the theory; voxel z-step is not t.
+        # corrected_count = abercrombie_correct_profile_count(
+        #     result["profile_count"], result["z_step_um"],
+        #     result["mean_diameter_3d_um"], optical_thickness_um=t_um,
+        # )
+
+    print("\n".join(summary_lines))
+    print(f"Saved slice analysis to: {analysis_path}")
+    print(f"Saved summary to: {summary_path}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

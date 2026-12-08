@@ -1,0 +1,9 @@
+instanseg-torch
+tifffile
+numpy
+pyvista
+scipy
+scikit-image
+opencv-python
+pandas
+matplotlib
