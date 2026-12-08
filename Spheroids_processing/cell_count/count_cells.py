@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from cell_count_math import (
+from cell_count.cell_count_math import (
     mean_cell_volume,
     relative_cell_volume_variance,
 )
@@ -128,7 +128,8 @@ def abercrombie_correct_profile_count(
 def load_profile_areas(path: Path) -> np.ndarray:
     if not path.is_file():
         raise FileNotFoundError(
-            f"Cell-profile areas not found: {path}. Run get_cell_size.py first."
+            f"Cell-profile areas not found: {path}. Run "
+            "`python -m cell_count.get_cell_size` first."
         )
     frame = pd.read_csv(path)
     if "area_um2" not in frame.columns:

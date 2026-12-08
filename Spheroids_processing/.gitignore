@@ -1,7 +1,35 @@
-**/__pycache__
-/combined
-/processed_data
-/raw_data
-/results
-/Spheroids
-/venv
+# Python runtime and tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local data and generated results. Keep directory structure with .gitkeep only.
+**/raw_data/**
+!**/raw_data/**/
+!**/raw_data/**/.gitkeep
+**/processed_data/**
+!**/processed_data/**/
+!**/processed_data/**/.gitkeep
+**/combined/**
+!**/combined/**/
+!**/combined/**/.gitkeep
+**/results/**
+!**/results/**/
+!**/results/**/.gitkeep
+**/models_only_dead_zones_v10/**
+!**/models_only_dead_zones_v10/**/
+!**/models_only_dead_zones_v10/**/.gitkeep
+
+# Trained model checkpoints and local logs
+*.pth
+*.pt
+*.ckpt
+*.log
+
+# Local reference material kept beside the spheroid datasets
+/Spheroids/KB.pdf

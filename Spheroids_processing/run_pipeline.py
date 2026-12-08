@@ -139,17 +139,17 @@ def run_pipeline(
     python = sys.executable
 
     required_scripts = [
-        "file_prep.py",
-        "get_masks.py",
-        "get_cell_size.py",
-        "link_zones_lsm.py",
-        "count_cells.py",
-        "count_red.py",
-        "summarize_cells.py",
-        "mc_cells.py",
+        "preprocessing/file_prep.py",
+        "preprocessing/get_masks.py",
+        "cell_count/get_cell_size.py",
+        "dead_zones/link_zones_lsm.py",
+        "cell_count/count_cells.py",
+        "cell_count/count_red.py",
+        "cell_count/summarize_cells.py",
+        "cell_count/mc_cells.py",
     ]
     if with_3d:
-        required_scripts.append("3D_reconstruct.py")
+        required_scripts.append("3d_reconstruction/3D_reconstruct.py")
     missing_scripts = [name for name in required_scripts if not (PROJECT_DIR / name).is_file()]
     if missing_scripts:
         print("[ПОМИЛКА] Не знайдено скрипти: " + ", ".join(missing_scripts))
@@ -166,7 +166,8 @@ def run_pipeline(
     for source_path, numbers in source_dirs.items():
         command = [
             python,
-            str(PROJECT_DIR / "file_prep.py"),
+            "-m",
+            "preprocessing.file_prep",
             "--raw_dir",
             str(source_path),
             "--processed_dir",
@@ -195,7 +196,7 @@ def run_pipeline(
                 return 1
             continue
         cell_size_command = [
-            python, str(PROJECT_DIR / "get_cell_size.py"),
+            python, "-m", "cell_count.get_cell_size",
             "--id", stack_id,
             "--dir", str(green_dir),
             "--meta_dir", str(processed_dir),
@@ -207,7 +208,7 @@ def run_pipeline(
             (
                 "Створення масок",
                 [
-                    python, str(PROJECT_DIR / "get_masks.py"),
+                    python, "-m", "preprocessing.get_masks",
                     "--img_dir", str(green_dir),
                     "--output_dir", str(masks_dir),
                     "--id", stack_id,
@@ -220,7 +221,7 @@ def run_pipeline(
             (
                 "Сегментація та з'єднання мертвих зон",
                 [
-                    python, str(PROJECT_DIR / "link_zones_lsm.py"),
+                    python, "-m", "dead_zones.link_zones_lsm",
                     "--lsm", str(stack_sources[stack_num]),
                     "--files", f"zst_{stack_id}",
                     "--weights", str(deadzone_weights_path),
@@ -230,7 +231,7 @@ def run_pipeline(
             (
                 "Підрахунок клітин",
                 [
-                    python, str(PROJECT_DIR / "count_cells.py"),
+                    python, "-m", "cell_count.count_cells",
                     "--id", stack_id,
                     "--dir", str(masks_dir),
                     "--meta_dir", str(processed_dir),
@@ -244,7 +245,7 @@ def run_pipeline(
             (
                 "Підрахунок ядер із червоним маркером",
                 [
-                    python, str(PROJECT_DIR / "count_red.py"),
+                    python, "-m", "cell_count.count_red",
                     "--id", stack_id,
                     "--red_dir", str(red_dir),
                     "--masks_dir", str(masks_dir),
@@ -254,7 +255,7 @@ def run_pipeline(
             (
                 "Зведення за профілями",
                 [
-                    python, str(PROJECT_DIR / "summarize_cells.py"),
+                    python, "-m", "cell_count.summarize_cells",
                     "--id", stack_id,
                     "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
                     "--output", str(output_path),
@@ -263,7 +264,7 @@ def run_pipeline(
             (
                 "Оцінювання методом Монте-Карло",
                 [
-                    python, str(PROJECT_DIR / "mc_cells.py"),
+                    python, "-m", "cell_count.mc_cells",
                     "--analysis", str(output_path / f"{stack_id}_analysis.csv"),
                     "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
                     "--cell-cv-3d", str(cell_cv_3d),
@@ -276,7 +277,8 @@ def run_pipeline(
                 (
                     "3D-реконструкція (інтерактивне вікно)",
                     [
-                        python, str(PROJECT_DIR / "3D_reconstruct.py"),
+                        python,
+                        str(PROJECT_DIR / "3d_reconstruction" / "3D_reconstruct.py"),
                         "--dir", str(processed_dir),
                         "--masks_dir", str(masks_dir),
                         "--nuclei_masks_dir", str(output_path / "nuclei_masks_2d"),
