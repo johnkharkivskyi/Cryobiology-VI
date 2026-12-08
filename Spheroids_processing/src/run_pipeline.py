@@ -338,8 +338,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Обробка стеків мікроскопії 001..030 зі збереженням результатів у data/results."
     )
-    parser.add_argument("--start", type=int, default=1, help="Перший номер стека (за замовчуванням 1)")
-    parser.add_argument("--end", type=int, default=1, help="Останній номер стека (за замовчуванням 30)")
+    parser.add_argument("--start", type=int, default=2, help="Перший номер стека (за замовчуванням 1)")
+    parser.add_argument("--end", type=int, default=2, help="Останній номер стека (за замовчуванням 30)")
     parser.add_argument(
         "--raw-dir",
         type=str,

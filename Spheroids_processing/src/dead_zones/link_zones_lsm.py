@@ -256,7 +256,12 @@ def segment_deadzones_lsm(runner,
                 pixel_size=pixel_size_um,
                 return_image_tensor=False,
             )
-        inst = np.squeeze(pred.numpy()).astype(np.int32)
+        if isinstance(pred, tuple):
+            pred = pred[0]
+        if isinstance(pred, torch.Tensor):
+            pred = pred.detach().cpu().numpy()
+
+        inst = np.squeeze(pred).astype(np.int32)
 
         # Filter out tiny noisy fragments and re-index 1..K cleanly
         if min_area_px > 0 and inst.max() > 0:
