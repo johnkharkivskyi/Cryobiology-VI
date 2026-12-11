@@ -1,0 +1,26 @@
+[
+ {
+  "slice": "zst_001_016",
+  "gt_zones": 3,
+  "dice": 0.837,
+  "model_area_um2": 852.0
+ },
+ {
+  "slice": "zst_030_005",
+  "gt_zones": 14,
+  "dice": 0.522,
+  "model_area_um2": 3077.6
+ },
+ {
+  "slice": "zst_015_005",
+  "gt_zones": 2,
+  "dice": 0.0,
+  "model_area_um2": 261.9
+ },
+ {
+  "slice": "zst_029_006",
+  "gt_zones": 0,
+  "dice": 0.0,
+  "model_area_um2": 1111.6
+ }
+]

@@ -1,0 +1,17 @@
+{
+  "slug": "cryo6-dzseg-e2",
+  "title": "dzseg E2: fixed training schedule; pixel weights; EfficientNet-B3",
+  "description": "E1 showed that choosing the epoch on the 2 validation stacks (16-33 zones) is noise: most models kept epoch 1-8 although the training loss was still falling. E2 trains every model for a fixed schedule (cosine to zero, last EMA weights) and puts the 2 validation stacks into training (they are never in the test fold of that model, so the cross-validation stays clean). Hypotheses on top of the fixed schedule: (1) per-zone pixel weights (small zones weigh as much as big ones, plus a band around every zone); (2) a stronger encoder (EfficientNet-B3); (3) a finer model pixel, 0.45 um/px (E1: 0.6 beat 1.0 by 0.08 F1). Same 4 folds as E1 and InstanSeg.",
+  "jobs_per_gpu": 2,
+  "hard_cap_min": 75,
+  "common": {"encoder": "resnet34", "inputs": ["composite"], "px": 0.6, "epochs": 100, "steps": 50, "batch": 8,
+             "crop": 384, "use_val": false, "max_minutes": 55, "predict": {"test": 8, "low_dye": 2}},
+  "systems": {
+    "effb3-comp-px06-fix": {"encoder": "efficientnet_b3", "epochs": 80, "max_minutes": 65},
+    "r34-comp-px06-fix": {},
+    "r34-comp-px06-fix-iw": {"inst_w": 0.5, "edge_w": 1.0},
+    "r34-comp-px045-fix": {"px": 0.45}
+  },
+  "folds": ["f1", "f2", "f3", "f4"],
+  "seeds": [42]
+}

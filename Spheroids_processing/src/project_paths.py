@@ -12,3 +12,8 @@ DEADZONE_WEIGHTS_PATH = (
     / "final_base_v1"
     / "model_weights_best.pth"
 )
+
+# U-Net dead-zone model (default dead-zone stage): its code is the dead_zones_unet folder of the repository,
+# its weights are stored in the repository.
+UNET_CODE_DIR = PROJECT_ROOT.parent / "dead_zones_unet"
+UNET_WEIGHTS_PATH = PROJECT_ROOT / "models" / "dead_zones_unet.pt"

@@ -1,0 +1,11 @@
+{
+ "setting": {
+  "thresh": 0.5,
+  "min_area": 40.0,
+  "max_area": null,
+  "ring": null,
+  "z3d": false
+ },
+ "model": "r34-comp-px06-fix-s7 (one network; for new data use one fold model, e.g. models/r34-comp-px06-fix-s7__f1.pt of the Kaggle kernel cryo6-dead-zones-unet-report)",
+ "how_chosen": "majority of the nested per-fold choices of this model in cross-validation: threshold 0.5 in 3 of 4 folds, min area 40 um^2 in 3 of 4, 3D consistency off in 3 of 4"
+}

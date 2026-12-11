@@ -1,0 +1,20 @@
+{
+  "id": "dmytrokoziuk/cryo6-dead-zones-unet-report",
+  "title": "cryo6 dead zones unet report",
+  "code_file": "cryo6-dead-zones-unet-report.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "dmytrokoziuk/cryo6-dead-zones",
+    "dmytrokoziuk/cryo6-dead-zones-labels-v2"
+  ],
+  "kernel_sources": [
+    "dmytrokoziuk/cryo6-dzseg-e3"
+  ],
+  "competition_sources": [],
+  "model_sources": []
+}

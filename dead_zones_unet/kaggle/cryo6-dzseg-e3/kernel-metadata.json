@@ -1,0 +1,19 @@
+{
+  "id": "dmytrokoziuk/cryo6-dzseg-e3",
+  "title": "cryo6 dzseg e3",
+  "code_file": "cryo6-dzseg-e3.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "dmytrokoziuk/cryo6-dead-zones",
+    "dmytrokoziuk/cryo6-dead-zones-labels-v2"
+  ],
+  "kernel_sources": [],
+  "competition_sources": [],
+  "model_sources": [],
+  "machine_shape": "NvidiaTeslaT4"
+}

@@ -16,7 +16,11 @@ from src.project_paths import (
     PROCESSED_DATA_DIR,
     RAW_DATA_DIR,
     RESULTS_DIR,
+    UNET_WEIGHTS_PATH,
 )
+
+# Dead-zone models: "unet" (default, dead_zones_unet) or "instanseg" (the earlier InstanSeg model of link_zones_lsm.py).
+DEADZONE_MODELS = {"unet": UNET_WEIGHTS_PATH, "instanseg": DEADZONE_WEIGHTS_PATH}
 
 
 PROJECT_DIR = PROJECT_ROOT
@@ -104,7 +108,9 @@ def run_pipeline(
     cell_device=None,
     cell_cv_3d=None,
     packing_fraction=1.0,
-    deadzone_weights=DEADZONE_WEIGHTS_PATH,
+    deadzone_weights=None,
+    deadzone_model="unet",
+    deadzone_device=None,
 ):
     if not 1 <= start_stack <= end_stack <= 30:
         raise ValueError("Номери стеків мають бути в діапазоні 1..30, а --start не може перевищувати --end.")
@@ -114,7 +120,9 @@ def run_pipeline(
         raise ValueError("--cell-cv-3d має бути скінченним невід'ємним числом.")
     if not math.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
         raise ValueError("--packing має бути в інтервалі (0, 1].")
-    deadzone_weights_path = Path(deadzone_weights)
+    if deadzone_model not in DEADZONE_MODELS:
+        raise ValueError(f"--deadzone-model має бути одним із: {', '.join(DEADZONE_MODELS)}.")
+    deadzone_weights_path = Path(deadzone_weights or DEADZONE_MODELS[deadzone_model])
     if not deadzone_weights_path.is_absolute():
         deadzone_weights_path = PROJECT_DIR / deadzone_weights_path
 
@@ -158,6 +166,7 @@ def run_pipeline(
         "preprocessing/get_masks.py",
         "cell_count/get_cell_size.py",
         "dead_zones/link_zones_lsm.py",
+        *(["dead_zones/unet_dead_zones.py"] if deadzone_model == "unet" else []),
         "cell_count/count_cells.py",
         "cell_count/count_red.py",
         "cell_count/summarize_cells.py",
@@ -219,6 +228,32 @@ def run_pipeline(
         ]
         if cell_device is not None:
             cell_size_command.extend(["--device", cell_device])
+        if deadzone_model == "unet":
+            deadzone_step = (
+                "Пошук мертвих зон (U-Net) і з'єднання між зрізами",
+                [
+                    python, "-m", "src.dead_zones.unet_dead_zones",
+                    "--id", stack_id,
+                    "--green_dir", str(green_dir),
+                    "--combined_dir", str(processed_dir / "combined"),
+                    "--meta_dir", str(processed_dir),
+                    "--masks_dir", str(masks_dir),
+                    "--model", str(deadzone_weights_path),
+                    "--out", str(output_path / "deadzones"),
+                    *(["--device", deadzone_device] if deadzone_device is not None else []),
+                ],
+            )
+        else:
+            deadzone_step = (
+                "Сегментація та з'єднання мертвих зон (InstanSeg)",
+                [
+                    python, "-m", "src.dead_zones.link_zones_lsm",
+                    "--lsm", str(stack_sources[stack_num]),
+                    "--files", f"zst_{stack_id}",
+                    "--weights", str(deadzone_weights_path),
+                    "--out", str(output_path / "deadzones"),
+                ],
+            )
         commands = [
             (
                 "Створення масок",
@@ -233,16 +268,7 @@ def run_pipeline(
                 "Сегментація та обчислення розміру клітини",
                 cell_size_command,
             ),
-            (
-                "Сегментація та з'єднання мертвих зон",
-                [
-                    python, "-m", "src.dead_zones.link_zones_lsm",
-                    "--lsm", str(stack_sources[stack_num]),
-                    "--files", f"zst_{stack_id}",
-                    "--weights", str(deadzone_weights_path),
-                    "--out", str(output_path / "deadzones"),
-                ],
-            ),
+            deadzone_step,
             (
                 "Підрахунок клітин",
                 [
@@ -373,10 +399,21 @@ def main():
         help="Коефіцієнт заповнення P з теорії (0 < P <= 1; типове значення 1.0).",
     )
     parser.add_argument(
+        "--deadzone-model",
+        choices=sorted(DEADZONE_MODELS),
+        default="unet",
+        help="Модель мертвих зон: unet (типово, models/dead_zones_unet.pt) або instanseg (link_zones_lsm.py).",
+    )
+    parser.add_argument(
         "--deadzone-weights",
         type=Path,
-        default=DEADZONE_WEIGHTS_PATH,
-        help="Шлях до ваг моделі виявлення мертвих зон.",
+        default=None,
+        help="Шлях до ваг моделі мертвих зон; за замовчуванням типові ваги обраної моделі.",
+    )
+    parser.add_argument(
+        "--deadzone-device",
+        default=None,
+        help="Пристрій для U-Net мертвих зон (cpu або cuda); за замовчуванням cuda, якщо доступна.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Показати знайдені стеки без запуску обробки")
     args = parser.parse_args()
@@ -394,6 +431,8 @@ def main():
             cell_cv_3d=args.cell_cv_3d,
             packing_fraction=args.packing,
             deadzone_weights=args.deadzone_weights,
+            deadzone_model=args.deadzone_model,
+            deadzone_device=args.deadzone_device,
         )
     except (OSError, ValueError) as error:
         print(f"[ПОМИЛКА] {error}")
