@@ -42,7 +42,7 @@ CONFIG: Dict[str, Any] = {
     "lsm_dir": "data/raw_data",
 
     # Path to trained InstanSeg checkpoint (.pth).
-    "weights_path": "data/models_only_dead_zones_v10/final_base_v1/model_weights_best.pth",
+    "weights_path": "models/dead_zones_instanseg.pth",
 
     # Output directory for results.
     "out_dir": "data/results_lsm",

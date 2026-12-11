@@ -61,7 +61,7 @@ python -m src.run_pipeline --start 1 --end 30 --cell-device cpu
 8. `src/cell_count/mc_cells.py` — оцінює розкид методом Монте-Карло, використовуючи скоригований об'єм із `analysis.csv`.
 9. Якщо задано `--with-3d`, `src/3d_reconstruction/3D_reconstruct.py` відкриває інтерактивну візуалізацію.
 
-Мертві зони за замовчуванням шукає U-Net. Її ваги `models/dead_zones_unet.pt` (49 МБ) зберігаються в репозиторії, а код моделі — у папці `../dead_zones_unet`. Параметр `--deadzone-device cpu` примусово запускає U-Net на CPU. Для попередньої моделі InstanSeg (`--deadzone-model instanseg`) потрібні ваги `data/models_only_dead_zones_v10/final_base_v1/model_weights_best.pth`. Інший шлях до ваг будь-якої з моделей можна передати через `--deadzone-weights`. Маски зберігаються в `data/results/deadzones/zst_<id>/masks/`. Стовпець `Volume` у `data/results/<id>_analysis.csv` та об'єм у зведенні вже скориговані; додаткові стовпці показують початкову площу/об'єм і внесок мертвих зон. Усі об'єми обчислюються в мкм³ за розмірами вокселя з LSM-метаданих.
+Мертві зони за замовчуванням шукає U-Net. Її ваги `models/dead_zones_unet.pt` (49 МБ) зберігаються в репозиторії, а код моделі — у папці `../dead_zones_unet`. Параметр `--deadzone-device cpu` примусово запускає U-Net на CPU. Ваги попередньої моделі InstanSeg (`--deadzone-model instanseg`) — `models/dead_zones_instanseg.pth` (15 МБ), вони теж зберігаються в репозиторії. Інший шлях до ваг будь-якої з моделей можна передати через `--deadzone-weights`. Маски зберігаються в `data/results/deadzones/zst_<id>/masks/`. Стовпець `Volume` у `data/results/<id>_analysis.csv` та об'єм у зведенні вже скориговані; додаткові стовпці показують початкову площу/об'єм і внесок мертвих зон. Усі об'єми обчислюються в мкм³ за розмірами вокселя з LSM-метаданих.
 
 Для кожного стека створюється лог `data/results/<id>_pipeline.log`. Файл `data/results/<id>_mc_summary.txt` окремо зберігає вивід Монте-Карло, який також є в логу.
 
@@ -120,7 +120,7 @@ python -m src.dead_zones.unet_dead_zones --id 001
 python -m src.dead_zones.link_zones_lsm --files zst_001 --lsm data/raw_data --out data/results/deadzones
 ```
 
-Для неї потрібні ваги `data/models_only_dead_zones_v10/final_base_v1/model_weights_best.pth`; інший шлях можна передати через `--weights`. Маски зберігаються в тій самій папці `data/results/deadzones/zst_001/masks/`, зображення зрізів із зонами — в `overlays/`, усі такі зрізи разом — у `montage.png`. Перед записом етап видаляє з папки файли попереднього запуску, які він не перезаписує: старі `overlays/slice_*.png` і `montage.png` (зображення пишуться лише для зрізів, де знайдено зони), а також результати U-Net — `slices/`, `labels/`, `slices.csv`, `summary.txt`, бо після InstanSeg вони не відповідали б `masks/` і `zones.csv`.
+Вона використовує ваги `models/dead_zones_instanseg.pth`; інший шлях можна передати через `--weights`. Маски зберігаються в тій самій папці `data/results/deadzones/zst_001/masks/`, зображення зрізів із зонами — в `overlays/`, усі такі зрізи разом — у `montage.png`. Перед записом етап видаляє з папки файли попереднього запуску, які він не перезаписує: старі `overlays/slice_*.png` і `montage.png` (зображення пишуться лише для зрізів, де знайдено зони), а також результати U-Net — `slices/`, `labels/`, `slices.csv`, `summary.txt`, бо після InstanSeg вони не відповідали б `masks/` і `zones.csv`.
 
 ### 5. Об'єм та оцінка кількості клітин
 
