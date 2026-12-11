@@ -622,12 +622,18 @@ def export_stack_results(out_dir: Union[str, Path],
       2) overlays/   — individual slice PNGs
       3) montage.png — all active slices on one image
       4) zones.csv   — per-zone volume & % of cell volume + TOTAL row
+    Overlays and the montage of an earlier run are deleted first: overlays are
+    written only for slices with zones, so an old image of a slice that has none
+    now would stay and show another run's zones and zone numbers.
     """
     stack_out = Path(out_dir) / stack
     overlays_dir = stack_out / "overlays"
     masks_dir = stack_out / "masks"
     overlays_dir.mkdir(parents=True, exist_ok=True)
     masks_dir.mkdir(parents=True, exist_ok=True)
+    for old in overlays_dir.glob("slice_*.png"):
+        old.unlink()
+    (stack_out / "montage.png").unlink(missing_ok=True)
 
     # Save a binary mask for every slice so downstream volume analysis can
     # subtract only dead-zone pixels that overlap the spheroid mask.

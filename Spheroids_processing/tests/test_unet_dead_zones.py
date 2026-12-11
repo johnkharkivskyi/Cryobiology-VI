@@ -1,7 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
+from src.dead_zones import link_zones_lsm as L
 from src.dead_zones import unet_dead_zones as U
 
 
@@ -25,6 +28,50 @@ class ZoneIds3dTests(unittest.TestCase):
         text = U.link_rule_text()
         self.assertIn(f"{U.MIN_OVERLAP_PX} px", text)
         self.assertIn(f"z+{U.MAX_GAP + 1}", text)
+
+
+def touch(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"old")
+
+
+class StaleImageTests(unittest.TestCase):
+    def test_unet_stage_removes_images_of_an_earlier_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            stale = [out / "overlays" / "slice_003.png", out / "montage.png", out / "slices" / "zst_001_003.jpg"]
+            kept = [out / "overlays" / ".gitkeep", out / "masks" / "zst_001_003.tif", out / "zones.csv"]
+            for p in stale + kept:
+                touch(p)
+
+            removed = U.remove_stale_images(out)
+
+            self.assertEqual(sorted(removed), sorted(stale))
+            self.assertTrue(all(not p.exists() for p in stale))
+            self.assertTrue(all(p.exists() for p in kept))
+
+    def test_instanseg_export_removes_overlays_of_an_earlier_run(self):
+        stats = {"summary": {"total_deadzone_volume_um3": 0.0, "deadzone_percent_of_cell": 0.0},
+                 "meta": {"unit": "um", "slices_with_deadzones": 1}}
+        lsm = np.zeros((2, 2, 16, 16), dtype=np.uint8)
+        labels3d = np.zeros((2, 16, 16), dtype=np.int32)
+        labels3d[1, 4:8, 4:8] = 1                  # a zone on slice 2 only
+        with tempfile.TemporaryDirectory() as tmp:
+            stack_out = Path(tmp) / "zst_001"
+            touch(stack_out / "overlays" / "slice_001.png")   # an earlier run found a zone on slice 1
+            touch(stack_out / "overlays" / ".gitkeep")
+
+            L.export_stack_results(tmp, "zst_001", lsm, [1, 2], labels3d, [], stats)
+
+            self.assertFalse((stack_out / "overlays" / "slice_001.png").exists())
+            self.assertTrue((stack_out / "overlays" / "slice_002.png").exists())
+            self.assertTrue((stack_out / "overlays" / ".gitkeep").exists())
+            self.assertTrue((stack_out / "montage.png").exists())
+
+            L.export_stack_results(tmp, "zst_001", lsm, [1, 2], np.zeros_like(labels3d), [], stats)
+
+            self.assertEqual(list((stack_out / "overlays").glob("slice_*.png")), [])
+            self.assertFalse((stack_out / "montage.png").exists())
 
 
 if __name__ == "__main__":
