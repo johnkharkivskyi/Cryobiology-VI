@@ -4,6 +4,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 
@@ -16,12 +18,186 @@ from src.project_paths import (
     PROCESSED_DATA_DIR,
     RAW_DATA_DIR,
     RESULTS_DIR,
+    UNET_WEIGHTS_PATH,
 )
+
+# Dead-zone models: "unet" (default, dead_zones_unet) or "instanseg" (the earlier InstanSeg model of link_zones_lsm.py).
+DEADZONE_MODELS = {"unet": UNET_WEIGHTS_PATH, "instanseg": DEADZONE_WEIGHTS_PATH}
 
 
 PROJECT_DIR = PROJECT_ROOT
 SRC_DIR = Path(__file__).resolve().parent
 STACK_FILE_PATTERN = re.compile(r"zst_(\d{3})\.lsm$", re.IGNORECASE)
+
+# A Python warning as printed to stderr: "<file>:<line>: <Category>Warning: <message>", then the source line.
+WARNING_PATTERN = re.compile(r"^(?P<file>.+?):\d+: (?P<category>\w*Warning): (?P<message>.*)$")
+
+# Ukrainian text of the library warnings seen in this pipeline; any other warning is quoted as the library wrote it.
+KNOWN_WARNINGS_UK = (
+    (re.compile(r"`torch\.jit\.\w+` is deprecated"), "функція torch.jit застаріла"),
+    (re.compile(r"CUDA is not available"), "CUDA недоступна, autocast вимкнено: обчислення на CPU"),
+    (re.compile(r"Sparse CSR tensor support is in beta"), "підтримка розріджених CSR-тензорів у бета-версії"),
+    (re.compile(r"urllib3 .* doesn't match a supported version"),
+     "версії urllib3 / chardet / charset_normalizer не збігаються з підтримуваними requests"),
+)
+
+# The lines Python writes around a traceback, in Ukrainian; the exception type stays as the name of a class.
+TRACEBACK_LINES_UK = (
+    (re.compile(r"^Traceback \(most recent call last\):$"), "Трасування помилки (останній виклик — унизу):"),
+    (re.compile(r'^(\s*)File "(.+)", line (\d+), in (.+)$'), r'\1Файл "\2", рядок \3, у \4'),
+    (re.compile(r"^During handling of the above exception, another exception occurred:$"),
+     "Під час обробки цієї помилки сталася інша:"),
+    (re.compile(r"^The above exception was the direct cause of the following exception:$"),
+     "Ця помилка безпосередньо спричинила таку:"),
+)
+
+# Lines of the stage outputs shown in the console after "[ГОТОВО]"; the log keeps the whole output.
+KEY_LINE_PATTERNS = tuple(re.compile(pattern) for pattern in (
+    r"^zst_\d{3}\.lsm: зрізів",                         # file_prep
+    r"^Глобальний поріг",                               # get_masks
+    r"^Виявлено профілів клітин",                        # get_cell_size
+    r"^Розрахункова площа клітини",                      # get_cell_size
+    r"^Мертвих зон: ",                                   # unet_dead_zones
+    r"^Об'єм мертвих зон: ",                             # unet_dead_zones
+    r"^\[zst_\d{3}\] Тривимірних зон: ",                 # link_zones_lsm (InstanSeg)
+    r"^Об'єм сфероїда: ",                                # count_cells
+    r"^Вирахуваний об'єм мертвих зон",                   # count_cells
+    r"^Очікувана кількість клітин E\[N\]",               # count_cells
+    r"^Ядер із червоним маркером: ",                     # count_red
+    r"^Середній діаметр еквівалентного кола",            # summarize_cells
+    r"^Монте-Карло N: ",                                 # mc_cells
+    r"^УВАГА",                                           # a stage's own warning, e.g. a low-dye stack
+    r"^попередження .*CUDA недоступна",                  # the stage runs on the CPU
+))
+
+
+def short_paths(text):
+    """Write paths inside the project folder relative to it."""
+    for root in (str(PROJECT_DIR), PROJECT_DIR.as_posix()):
+        text = text.replace(root + "\\", "").replace(root + "/", "").replace(root, ".")
+    return text
+
+
+def warning_source(file_name):
+    """Package that raised a warning (the folder after site-packages), else the file."""
+    parts = re.split(r"[\\/]", file_name)
+    if "site-packages" in parts[:-1]:
+        return parts[parts.index("site-packages") + 1]
+    return file_name
+
+
+def warning_text(message):
+    """A library warning in Ukrainian if it is a known one, else quoted as the library wrote it."""
+    for pattern, text in KNOWN_WARNINGS_UK:
+        if pattern.search(message):
+            return text
+    return f"«{message}»"
+
+
+def traceback_line(line):
+    for pattern, text in TRACEBACK_LINES_UK:
+        if pattern.match(line):
+            return pattern.sub(text, line)
+    return line
+
+
+def clean_output(text):
+    """Stage output for the log: project paths relative, every Python warning on one line in Ukrainian with the
+    number of repeats, traceback lines in Ukrainian, no leading, trailing or repeated blank lines."""
+    lines = short_paths(text).splitlines()
+    items, repeats = [], {}
+    i = 0
+    while i < len(lines):
+        match = WARNING_PATTERN.match(lines[i])
+        if match:
+            if i + 1 < len(lines) and lines[i + 1].startswith((" ", "\t")):
+                i += 1  # the source line Python prints under a warning
+            key = (f"попередження ({warning_source(match['file'])}, {match['category']}): "
+                   f"{warning_text(match['message'].strip())}")
+            if key not in repeats:
+                items.append(key)
+                repeats[key] = 0
+            repeats[key] += 1
+        elif lines[i].strip() or (items and items[-1] != ""):
+            items.append(traceback_line(lines[i].rstrip()))
+        i += 1
+    while items and items[-1] == "":
+        items.pop()
+    return "\n".join(f"{item} (×{repeats[item]})" if repeats.get(item, 0) > 1 else item for item in items)
+
+
+def key_lines(output):
+    """The lines of a cleaned stage output that the console shows."""
+    return [line for line in output.splitlines() if any(p.match(line) for p in KEY_LINE_PATTERNS)]
+
+
+def command_text(command):
+    """A command for the log: 'python' for this interpreter, project paths relative."""
+    parts = []
+    for arg in command:
+        arg = "python" if arg == sys.executable else short_paths(str(arg))
+        parts.append(f'"{arg}"' if " " in arg else arg)
+    return " ".join(parts)
+
+
+def format_seconds(seconds):
+    if seconds < 60:
+        return f"{seconds:.1f} с"
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} хв {rest:02d} с"
+
+
+def code_version():
+    """Branch and commit of the code ('+ незакомічені зміни' if tracked files differ), or '' without git."""
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(PROJECT_DIR), *args],
+            capture_output=True, text=True, timeout=10, check=True,
+        ).stdout.strip()
+
+    try:
+        branch = git("rev-parse", "--abbrev-ref", "HEAD")
+        commit = git("rev-parse", "--short", "HEAD")
+        changed = git("status", "--porcelain", "--untracked-files=no")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return f"{branch} @ {commit}" + (" + незакомічені зміни" if changed else "")
+
+
+def start_log(log_path, title, details):
+    """Start a log anew: one run per file, so the log always describes the current results."""
+    version = code_version()
+    header = [f"{title} | {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" | код: {version}" if version else "")]
+    header += [*details, f"Інтерпретатор: {sys.executable}"]
+    log_path.write_text("\n".join(header) + "\n", encoding="utf-8")
+
+
+def stack_summary(outputs):
+    """One line with the main results of a stack, from the outputs of its stages."""
+    text = "\n".join(outputs)
+    parts = []
+    cells = re.search(r"^Точкова оцінка \(ціле число\): (\d+)", text, re.M)
+    if cells:
+        parts.append(f"клітин ≈ {cells[1]}")
+    mc = re.search(r"^Монте-Карло N: середнє=([\d.]+).*95%=\[([\d.]+); ([\d.]+)\]", text, re.M)
+    if mc:
+        parts.append(f"Монте-Карло {float(mc[1]):.0f} (95%: {float(mc[2]):.0f}–{float(mc[3]):.0f})")
+    zones = re.search(r"^Мертвих зон: (\d+) на (\d+) із \d+ зрізів; тривимірних зон: (\d+)", text, re.M)
+    zones_instanseg = re.search(r"^\[zst_\d{3}\] Тривимірних зон: (\d+) \| Об'єм мертвих зон: ([\d.]+) мкм³", text, re.M)
+    if zones:
+        parts.append(f"мертві зони: {zones[1]} на {zones[2]} зрізах, {zones[3]} тривимірних")
+    elif zones_instanseg:
+        parts.append(f"мертві зони (InstanSeg): {zones_instanseg[1]} тривимірних, {zones_instanseg[2]} мкм³")
+    red = re.search(r"^Ядер із червоним маркером: (\d+)", text, re.M)
+    if red:
+        parts.append(f"червоних ядер {red[1]}")
+    return "; ".join(parts)
+
+
+def console(text):
+    """Print text that may hold characters the console encoding lacks."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, errors="backslashreplace").decode(encoding))
 
 
 def get_raw_dirs(raw_dir=None):
@@ -54,9 +230,10 @@ def discover_stacks(raw_dirs, start_stack, end_stack):
 
 
 def run_step(label, command, log_path):
-    """Run one pipeline command and retain its output in the stack log."""
+    """Run one pipeline command: its cleaned output goes to the log, its key lines to the console."""
     child_env = os.environ.copy()
     child_env["PYTHONIOENCODING"] = "utf-8"
+    started = time.perf_counter()
     result = subprocess.run(
         command,
         cwd=PROJECT_DIR,
@@ -68,28 +245,25 @@ def run_step(label, command, log_path):
         env=child_env,
         check=False,
     )
-    output = result.stdout or ""
+    elapsed = format_seconds(time.perf_counter() - started)
+    output = clean_output(result.stdout or "")
+    status = "готово" if result.returncode == 0 else f"ПОМИЛКА, код {result.returncode}"
     with log_path.open("a", encoding="utf-8") as log_file:
-        log_file.write(f"\n=== {label} ===\n")
-        log_file.write(f"$ {' '.join(command)}\n")
-        log_file.write(output)
-        if output and not output.endswith("\n"):
-            log_file.write("\n")
+        log_file.write(f"\n=== {label}: {status}, {elapsed} ===\n")
+        log_file.write(f"$ {command_text(command)}\n")
+        if output:
+            log_file.write(output + "\n")
 
     if result.returncode == 0:
-        print(f"[OK] {label}")
-        if output.strip():
-            excerpt = "\n".join(output.strip().splitlines()[-3:])
-            console_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-            print(excerpt.encode(console_encoding, errors="backslashreplace").decode(console_encoding))
+        print(f"[ГОТОВО] {label} ({elapsed})")
+        for line in key_lines(output):
+            console(f"     {line}")
         return True, output
 
-    print(f"[ПОМИЛКА] Етап «{label}» завершився з кодом {result.returncode}.")
-    if output.strip():
-        excerpt = "\n".join(output.strip().splitlines()[-20:])
-        console_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-        print(excerpt.encode(console_encoding, errors="backslashreplace").decode(console_encoding))
-    print(f"Повний журнал: {log_path}")
+    print(f"[ПОМИЛКА] Етап «{label}» завершився з кодом {result.returncode} ({elapsed}).")
+    if output:
+        console("\n".join(output.splitlines()[-20:]))
+    print(f"Повний журнал: {short_paths(str(log_path))}")
     return False, output
 
 
@@ -104,7 +278,9 @@ def run_pipeline(
     cell_device=None,
     cell_cv_3d=None,
     packing_fraction=1.0,
-    deadzone_weights=DEADZONE_WEIGHTS_PATH,
+    deadzone_weights=None,
+    deadzone_model="unet",
+    deadzone_device=None,
 ):
     if not 1 <= start_stack <= end_stack <= 30:
         raise ValueError("Номери стеків мають бути в діапазоні 1..30, а --start не може перевищувати --end.")
@@ -114,7 +290,9 @@ def run_pipeline(
         raise ValueError("--cell-cv-3d має бути скінченним невід'ємним числом.")
     if not math.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
         raise ValueError("--packing має бути в інтервалі (0, 1].")
-    deadzone_weights_path = Path(deadzone_weights)
+    if deadzone_model not in DEADZONE_MODELS:
+        raise ValueError(f"--deadzone-model має бути одним із: {', '.join(DEADZONE_MODELS)}.")
+    deadzone_weights_path = Path(deadzone_weights or DEADZONE_MODELS[deadzone_model])
     if not deadzone_weights_path.is_absolute():
         deadzone_weights_path = PROJECT_DIR / deadzone_weights_path
 
@@ -122,12 +300,14 @@ def run_pipeline(
     stacks = discover_stacks(raw_dirs, start_stack, end_stack)
     missing = [number for number in range(start_stack, end_stack + 1) if number not in stacks]
 
-    print(f"=== Обробка стеків {start_stack}..{end_stack} ===")
-    for raw_path in raw_dirs:
-        print(f"Джерело: {raw_path}")
-    print(f"Знайдено стеків: {len(stacks)} із {end_stack - start_stack + 1}")
-    for number, path in sorted(stacks.items()):
-        print(f"  {number:03d}: {path}")
+    run_started = time.perf_counter()
+    print(f"=== Стеки {start_stack:03d}..{end_stack:03d}: знайдено {len(stacks)} із {end_stack - start_stack + 1} "
+          f"({', '.join(short_paths(str(path)) for path in raw_dirs)}) ===")
+    print(f"Мертві зони: {'U-Net' if deadzone_model == 'unet' else 'InstanSeg'} "
+          f"({short_paths(str(deadzone_weights_path))})")
+    if dry_run:
+        for number, path in sorted(stacks.items()):
+            print(f"  {number:03d}: {short_paths(str(path))}")
 
     if missing:
         print("[ПОМИЛКА] Не знайдено вихідні файли для стеків: " + ", ".join(f"{n:03d}" for n in missing))
@@ -147,6 +327,8 @@ def run_pipeline(
         output_path = PROJECT_DIR / output_path
     output_path.mkdir(parents=True, exist_ok=True)
 
+    # Dead-zone results: one folder per model (deadzones/unet/, deadzones/instanseg/), zst_<id>/ per stack.
+    deadzone_dir = output_path / "deadzones" / deadzone_model
     processed_dir = PROCESSED_DATA_DIR
     masks_dir = processed_dir / "masks"
     green_dir = processed_dir / "green"
@@ -158,6 +340,7 @@ def run_pipeline(
         "preprocessing/get_masks.py",
         "cell_count/get_cell_size.py",
         "dead_zones/link_zones_lsm.py",
+        *(["dead_zones/unet_dead_zones.py"] if deadzone_model == "unet" else []),
         "cell_count/count_cells.py",
         "cell_count/count_red.py",
         "cell_count/summarize_cells.py",
@@ -189,12 +372,17 @@ def run_pipeline(
             str(processed_dir),
         ]
         prep_log = output_path / f"preparation_{source_path.parent.name}_{source_path.name}.log"
-        prep_ok, _ = run_step(f"Підготовка вихідних файлів із {source_path}", command, prep_log)
+        start_log(prep_log, "Підготовка вихідних файлів", [
+            f"Джерело: {short_paths(str(source_path))} (усі .lsm у папці; у цьому запуску потрібні стеки "
+            f"{', '.join(f'{n:03d}' for n in sorted(numbers))})",
+        ])
+        prep_ok, _ = run_step(f"Підготовка вихідних файлів із {short_paths(str(source_path))}", command, prep_log)
         if not prep_ok:
             failed_stacks.update(numbers)
             if stop_on_error:
                 return 1
 
+    summaries = {}
     for stack_num in sorted(stacks):
         stack_id = f"{stack_num:03d}"
         if stack_num in failed_stacks:
@@ -202,8 +390,17 @@ def run_pipeline(
             continue
 
         print(f"\n=== Стек {stack_id} ===")
+        stack_started = time.perf_counter()
         log_path = output_path / f"{stack_id}_pipeline.log"
         slice_count = len(list(green_dir.glob(f"zst_{stack_id}_*.tif")))
+        start_log(log_path, f"Стек {stack_id}", [
+            f"Джерело: {short_paths(str(stacks[stack_num]))}, зрізів: {slice_count}",
+            f"Мертві зони: {'U-Net' if deadzone_model == 'unet' else 'InstanSeg'}, "
+            f"{short_paths(str(deadzone_weights_path))}"
+            + (f", пристрій {deadzone_device}" if deadzone_device else "")
+            + f"; клітини: пристрій {cell_device or 'auto'}; P = {packing_fraction}; "
+            f"CV 3D: {cell_cv_3d if cell_cv_3d is not None else 'оцінюється за профілями'}",
+        ])
         if slice_count == 0:
             print(f"[ПОМИЛКА] Для стека {stack_id} не створено TIFF-зрізи в {green_dir}.")
             failed_stacks.add(stack_num)
@@ -219,6 +416,32 @@ def run_pipeline(
         ]
         if cell_device is not None:
             cell_size_command.extend(["--device", cell_device])
+        if deadzone_model == "unet":
+            deadzone_step = (
+                "Пошук мертвих зон (U-Net) і з'єднання між зрізами",
+                [
+                    python, "-m", "src.dead_zones.unet_dead_zones",
+                    "--id", stack_id,
+                    "--green_dir", str(green_dir),
+                    "--combined_dir", str(processed_dir / "combined"),
+                    "--meta_dir", str(processed_dir),
+                    "--masks_dir", str(masks_dir),
+                    "--model", str(deadzone_weights_path),
+                    "--out", str(deadzone_dir),
+                    *(["--device", deadzone_device] if deadzone_device is not None else []),
+                ],
+            )
+        else:
+            deadzone_step = (
+                "Сегментація та з'єднання мертвих зон (InstanSeg)",
+                [
+                    python, "-m", "src.dead_zones.link_zones_lsm",
+                    "--lsm", str(stack_sources[stack_num]),
+                    "--files", f"zst_{stack_id}",
+                    "--weights", str(deadzone_weights_path),
+                    "--out", str(deadzone_dir),
+                ],
+            )
         commands = [
             (
                 "Створення масок",
@@ -233,16 +456,7 @@ def run_pipeline(
                 "Сегментація та обчислення розміру клітини",
                 cell_size_command,
             ),
-            (
-                "Сегментація та з'єднання мертвих зон",
-                [
-                    python, "-m", "src.dead_zones.link_zones_lsm",
-                    "--lsm", str(stack_sources[stack_num]),
-                    "--files", f"zst_{stack_id}",
-                    "--weights", str(deadzone_weights_path),
-                    "--out", str(output_path / "deadzones"),
-                ],
-            ),
+            deadzone_step,
             (
                 "Підрахунок клітин",
                 [
@@ -258,7 +472,7 @@ def run_pipeline(
                     ),
                     "--packing", str(packing_fraction),
                     "--deadzone-masks",
-                    str(output_path / "deadzones" / f"zst_{stack_id}" / "masks"),
+                    str(deadzone_dir / f"zst_{stack_id}" / "masks"),
                 ],
             ),
             (
@@ -312,8 +526,10 @@ def run_pipeline(
 
         stack_ok = True
         mc_output = ""
+        outputs = []
         for label, command in commands:
             step_ok, output = run_step(label, command, log_path)
+            outputs.append(output)
             if label == "Оцінювання методом Монте-Карло":
                 mc_output = output
             if not step_ok:
@@ -326,11 +542,21 @@ def run_pipeline(
             continue
 
         mc_report = output_path / f"{stack_id}_mc_summary.txt"
-        mc_report.write_text(mc_output, encoding="utf-8")
+        mc_report.write_text(mc_output + "\n", encoding="utf-8")
+        summaries[stack_id] = stack_summary(outputs)
+        done = f"Стек {stack_id} готовий за {format_seconds(time.perf_counter() - stack_started)}"
+        console(f"{done}: {summaries[stack_id]}")
+        with log_path.open("a", encoding="utf-8") as log_file:
+            log_file.write(f"\n=== {done} ===\n{summaries[stack_id]}\n")
 
     successful = len(stacks) - len(failed_stacks.intersection(stacks))
-    print(f"\n=== Завершено: успішно {successful}, із помилками/пропусками {len(failed_stacks)} ===")
-    print(f"Результати: {output_path}")
+    print(f"\n=== Завершено за {format_seconds(time.perf_counter() - run_started)}: успішно {successful}, "
+          f"із помилками/пропусками {len(failed_stacks)} ===")
+    for stack_id, summary in summaries.items():
+        console(f"  {stack_id}: {summary}")
+    if failed_stacks:
+        print("  Не оброблено: " + ", ".join(f"{n:03d}" for n in sorted(failed_stacks)))
+    print(f"Результати: {short_paths(str(output_path))}; журнали: <стек>_pipeline.log")
     return 1 if failed_stacks else 0
 
 
@@ -373,10 +599,21 @@ def main():
         help="Коефіцієнт заповнення P з теорії (0 < P <= 1; типове значення 1.0).",
     )
     parser.add_argument(
+        "--deadzone-model",
+        choices=sorted(DEADZONE_MODELS),
+        default="unet",
+        help="Модель мертвих зон: unet (типово, models/dead_zones_unet.pt) або instanseg (link_zones_lsm.py).",
+    )
+    parser.add_argument(
         "--deadzone-weights",
         type=Path,
-        default=DEADZONE_WEIGHTS_PATH,
-        help="Шлях до ваг моделі виявлення мертвих зон.",
+        default=None,
+        help="Шлях до ваг моделі мертвих зон; за замовчуванням типові ваги обраної моделі.",
+    )
+    parser.add_argument(
+        "--deadzone-device",
+        default=None,
+        help="Пристрій для U-Net мертвих зон (cpu або cuda); за замовчуванням cuda, якщо доступна.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Показати знайдені стеки без запуску обробки")
     args = parser.parse_args()
@@ -394,6 +631,8 @@ def main():
             cell_cv_3d=args.cell_cv_3d,
             packing_fraction=args.packing,
             deadzone_weights=args.deadzone_weights,
+            deadzone_model=args.deadzone_model,
+            deadzone_device=args.deadzone_device,
         )
     except (OSError, ValueError) as error:
         print(f"[ПОМИЛКА] {error}")

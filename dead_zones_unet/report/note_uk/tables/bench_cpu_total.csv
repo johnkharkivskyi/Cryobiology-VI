@@ -1,0 +1,4 @@
+device,setup,minutes_for_402_slices
+CPU,"1 model, TTA 1",11.796546253338724
+CPU,"1 model, TTA 8",90.42214333833678
+CPU,"16 models, TTA 4 (estimate)",754.9789602136783

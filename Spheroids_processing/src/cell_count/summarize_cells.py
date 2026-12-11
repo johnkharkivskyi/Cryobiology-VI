@@ -12,13 +12,13 @@ def summarize_profiles(areas_csv: Path) -> dict[str, float | int]:
     """Return profile count and diameter statistics from get_cell_size output."""
     df = pd.read_csv(areas_csv)
     if "area_um2" not in df.columns:
-        raise ValueError(f"{areas_csv} must contain an 'area_um2' column")
+        raise ValueError(f"{areas_csv} має містити стовпець 'area_um2'")
     if df.empty:
-        raise ValueError(f"No detected profiles in {areas_csv}")
+        raise ValueError(f"У {areas_csv} немає виявлених профілів")
 
     areas = pd.to_numeric(df["area_um2"], errors="coerce").to_numpy(dtype=float)
     if not np.isfinite(areas).all() or (areas <= 0).any():
-        raise ValueError(f"{areas_csv} contains non-finite or non-positive areas")
+        raise ValueError(f"{areas_csv} містить нескінченні або недодатні площі")
 
     diameters = 2 * np.sqrt(areas / np.pi)
     return {
@@ -46,16 +46,16 @@ def main() -> None:
     summary = summarize_profiles(areas_csv)
 
     lines = [
-        f"Dataset: {args.id}",
-        f"Detected 2D cell profiles: {summary['profile_count']}",
+        f"Стек: {args.id}",
+        f"Виявлено 2D-профілів клітин: {summary['profile_count']}",
     ]
     if summary["slice_count"]:
-        lines.append(f"Slices represented: {summary['slice_count']}")
+        lines.append(f"Зрізів із профілями: {summary['slice_count']}")
     lines.extend(
         [
-            f"Mean equivalent-circle diameter: {summary['mean_diameter_um']:.2f} um",
-            f"Median equivalent-circle diameter: {summary['median_diameter_um']:.2f} um",
-            "Note: profiles on different slices may belong to the same 3D cell.",
+            f"Середній діаметр еквівалентного кола: {summary['mean_diameter_um']:.2f} мкм",
+            f"Медіанний діаметр еквівалентного кола: {summary['median_diameter_um']:.2f} мкм",
+            "Примітка: профілі на різних зрізах можуть належати одній 3D-клітині.",
         ]
     )
     report = "\n".join(lines) + "\n"
@@ -64,7 +64,7 @@ def main() -> None:
     output_file = args.output / f"{args.id}_cell_summary.txt"
     output_file.write_text(report, encoding="utf-8")
     print(report, end="")
-    print(f"Saved summary to: {output_file}")
+    print(f"Зведення збережено: {output_file}")
 
 
 if __name__ == "__main__":

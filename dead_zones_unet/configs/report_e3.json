@@ -1,0 +1,9 @@
+{
+  "slug": "cryo6-dead-zones-unet-report",
+  "kaggle_title": "cryo6 dead zones unet report",
+  "train_slugs": ["cryo6-dzseg-e3"],
+  "systems": ["r34-comp-px06-fix", "r34-comp-px06-fix-lov", "r34-comp-px06-fix-lr", "r34-comp-px06-fix-z"],
+  "system": "U-Net ensemble E3 (resnet34, 4 variants x 4 folds)",
+  "title": "Dead zones: U-Net ensemble vs the InstanSeg baseline (annotation v2)",
+  "description": "The system is the mean probability map of 16 U-Nets: resnet34 encoder (ImageNet), input = the annotators' composite resampled to 0.6 um/px, fixed 100-epoch schedule, last EMA weights, 8x dihedral TTA. There are four training variants (seed 7, Lovasz loss, resolution augmentation, z-context), each trained once per cross-validation fold. Every good slice is scored by the 4 models that never saw its stack. See `Dead zones/dz_seg/experiments/RESULTS.md` for the experiments behind it."
+}

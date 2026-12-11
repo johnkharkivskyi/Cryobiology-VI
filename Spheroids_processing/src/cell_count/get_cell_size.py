@@ -17,8 +17,8 @@ def extract_object_areas(labeled_output: np.ndarray) -> np.ndarray:
     labels_image = np.squeeze(np.asarray(labeled_output)).astype(np.int32, copy=False)
     if labels_image.ndim != 2:
         raise ValueError(
-            f"InstanSeg cell output must reduce to a 2D labeled image; "
-            f"got shape {np.asarray(labeled_output).shape}."
+            f"Вихід InstanSeg для клітин має зводитися до 2D-зображення з мітками; "
+            f"отримано форму {np.asarray(labeled_output).shape}."
         )
 
     labels, counts = np.unique(labels_image, return_counts=True)
@@ -32,11 +32,11 @@ def estimate_expected_cell_area(
     """Estimate mean profile area after robust KDE/MAD outlier filtering."""
     data = np.asarray(areas_um2, dtype=float)
     if data.ndim != 1 or len(data) < 10:
-        raise ValueError("At least 10 detected cell profiles are required.")
+        raise ValueError("Потрібно щонайменше 10 виявлених профілів клітин.")
     if not np.isfinite(data).all() or np.any(data <= 0):
-        raise ValueError("Profile areas must be finite and positive.")
+        raise ValueError("Площі профілів мають бути скінченними й додатними.")
     if not np.isfinite(sigma_multiplier) or sigma_multiplier <= 0:
-        raise ValueError("Sigma multiplier must be finite and positive.")
+        raise ValueError("Множник сигми має бути скінченним і додатним.")
 
     if np.ptp(data) == 0:
         return float(data[0])
@@ -64,7 +64,7 @@ def estimate_expected_cell_area(
 def read_pixel_area(metadata_dir: Path, dataset_id: str) -> float:
     voxel_file = metadata_dir / f"voxel_size_zst_{dataset_id}.txt"
     if not voxel_file.is_file():
-        raise FileNotFoundError(f"Voxel-size metadata not found: {voxel_file}")
+        raise FileNotFoundError(f"Не знайдено файл розмірів вокселя: {voxel_file}")
     values = [
         float(line.strip())
         for line in voxel_file.read_text(encoding="utf-8").splitlines()
@@ -73,7 +73,7 @@ def read_pixel_area(metadata_dir: Path, dataset_id: str) -> float:
     if len(values) < 2 or any(
         not np.isfinite(value) or value <= 0 for value in values[:2]
     ):
-        raise ValueError(f"Expected positive x and y voxel sizes in {voxel_file}")
+        raise ValueError(f"У {voxel_file} очікуються додатні розміри вокселя x і y")
     return values[0] * values[1]
 
 
@@ -92,7 +92,7 @@ def get_expected_cell_area(
     img_files = sorted(img_dir.glob(f"zst_{dataset_id}_*.tif"))
     if not img_files:
         raise FileNotFoundError(
-            f"No files found in {img_dir} matching zst_{dataset_id}_*.tif"
+            f"У {img_dir} немає файлів zst_{dataset_id}_*.tif"
         )
 
     pixel_area_um2 = read_pixel_area(meta_dir, dataset_id)
@@ -106,9 +106,9 @@ def get_expected_cell_area(
     )
     area_chunks = []
 
-    print(f"Processing {len(img_files)} images for Dataset {dataset_id}")
-    print(f"Pixel Area: {pixel_area_um2:.4f} um^2")
-    print(f"Writing detected profiles to: {areas_csv}")
+    print(f"Стек {dataset_id}, зрізів: {len(img_files)}")
+    print(f"Площа пікселя: {pixel_area_um2:.4f} мкм²")
+    print(f"Профілі клітин записуються в {areas_csv}")
 
     with areas_csv.open("w", newline="", encoding="utf-8") as csv_file:
         writer = csv.writer(csv_file)
@@ -116,7 +116,7 @@ def get_expected_cell_area(
         for image_index, image_path in enumerate(img_files, start=1):
             image_bgr = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
             if image_bgr is None:
-                raise OSError(f"Could not read image: {image_path}")
+                raise OSError(f"Не вдалося прочитати зображення: {image_path}")
             image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
             image_array = image_rgb.astype(np.float32)
             outputs = model.eval_small_image(
@@ -146,7 +146,7 @@ def get_expected_cell_area(
     all_object_areas = (
         np.concatenate(area_chunks) if area_chunks else np.empty(0, dtype=float)
     )
-    print(f"Processing complete. Total objects detected: {len(all_object_areas)}")
+    print(f"Виявлено профілів клітин: {len(all_object_areas)}")
     return estimate_expected_cell_area(all_object_areas, sigma_multiplier)
 
 
@@ -179,11 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         args.out_dir,
         args.device,
     )
-    print(f"Calculated Unit Cell Area: {unit_area:.4f} um^2")
+    print(f"Розрахункова площа клітини: {unit_area:.4f} мкм²")
 
     output_path = args.out_dir / f"cell_size_zst_{args.id}.txt"
     output_path.write_text(f"{unit_area}\n", encoding="utf-8")
-    print(f"Saved result to: {output_path}")
+    print(f"Результат збережено: {output_path}")
     return 0
 
 

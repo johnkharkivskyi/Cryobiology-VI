@@ -1,0 +1,17 @@
+{
+  "slug": "cryo6-dzseg-e1",
+  "title": "dzseg E1: pretrained U-Net (ResNet34) - pixel size and input channels",
+  "description": "Hypotheses: (1) an ImageNet-pretrained U-Net beats InstanSeg trained from scratch (baseline F1 0.20 at IoU 0.5); (2) a finer model grid (0.6 um/px) helps small zones; (3) separate green + grey channels vs the composite; (4) z-context: green of the neighbouring slices (a real zone continues on the next slice, a gap between cells does not). 4-fold cross-validation over the 20 stacks with normal staining, the same folds and validation stacks as InstanSeg v8-v10.",
+  "jobs_per_gpu": 2,
+  "hard_cap_min": 50,
+  "common": {"encoder": "resnet34", "epochs": 50, "steps": 50, "batch": 8, "crop": 384, "min_epochs": 20,
+             "patience": 15, "max_minutes": 40, "predict": {"test": 8, "low_dye": 2}},
+  "systems": {
+    "r34-comp-px10": {"inputs": ["composite"], "px": 1.0},
+    "r34-comp-px06": {"inputs": ["composite"], "px": 0.6},
+    "r34-ch2-px06": {"inputs": ["green", "grey"], "px": 0.6},
+    "r34-g3z-px06": {"inputs": ["green@-1", "green", "green@+1", "grey"], "px": 0.6}
+  },
+  "folds": ["f1", "f2", "f3", "f4"],
+  "seeds": [42]
+}

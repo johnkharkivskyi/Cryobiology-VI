@@ -21,13 +21,14 @@ venv/
 **/results/**
 !**/results/**/
 !**/results/**/.gitkeep
-**/models_only_dead_zones_v10/**
-!**/models_only_dead_zones_v10/**/
-!**/models_only_dead_zones_v10/**/.gitkeep
+**/models_only_dead_zones_v10/
 
 # Trained model checkpoints and local logs
 *.pth
 *.pt
+# ...except the two dead-zone models (U-Net and InstanSeg), which are part of the repository
+!models/dead_zones_unet.pt
+!models/dead_zones_instanseg.pth
 *.ckpt
 *.log
 

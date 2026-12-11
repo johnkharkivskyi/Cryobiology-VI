@@ -1,0 +1,13 @@
+# Training runs on Kaggle (its stock image has all of these); locally they are needed for inference and evaluation.
+torch>=2.1
+torchvision>=0.16
+numpy
+pandas
+scipy
+opencv-python
+tifffile
+matplotlib
+Pillow
+# evaluation with the team's metric code (dzseg/dz_eval.py) and the pipeline post-processing
+stardist
+fastremap

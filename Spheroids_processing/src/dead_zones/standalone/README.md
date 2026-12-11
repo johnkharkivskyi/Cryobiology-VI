@@ -50,7 +50,7 @@ Runs per-slice 2D dead-zone segmentation using a trained **InstanSeg** (`InstanS
 
 ```bash
 # Run on all .lsm stacks
-python src/dead_zones/standalone/pipeline/link_zones_lsm.py --lsm path/to/lsm --weights path/to/model_weights_best.pth --out data/results_lsm
+python src/dead_zones/standalone/pipeline/link_zones_lsm.py --lsm path/to/lsm --weights models/dead_zones_instanseg.pth --out data/results_lsm
 
 # Run on a specific stack
 python src/dead_zones/standalone/pipeline/link_zones_lsm.py --files 1

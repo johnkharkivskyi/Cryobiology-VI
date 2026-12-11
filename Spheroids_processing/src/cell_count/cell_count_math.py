@@ -266,6 +266,20 @@ def mean_cell_volume(mean_diameter_3d_um: float, cv_diameter: float) -> float:
     return float(mean_volume)
 
 
+# Ukrainian names of the ways the 3D cell-diameter CV is obtained, for the logs.
+CV_METHOD_NAMES_UK = {
+    "Abel-projected lognormal MLE": "логнормальна модель із проєкцією Абеля (MLE)",
+    "Wicksell moment fallback": "метод моментів Вікселла (резервний)",
+    "CV=0 placeholder (Wicksell fallback failed)": "CV = 0 (метод Вікселла не спрацював)",
+    "explicit --cell-cv-3d override": "задано явно через --cell-cv-3d",
+}
+
+
+def cv_method_uk(method: str) -> str:
+    """Ukrainian name of a CV estimation method (the method itself if unknown)."""
+    return CV_METHOD_NAMES_UK.get(method, method)
+
+
 def relative_cell_volume_variance(cv_diameter: float) -> float:
     """Calculate CV_V^2 = exp(9 ln(1 + CV_D^2)) - 1."""
     _, relative_variance = cell_volume_moments(1.0, cv_diameter)

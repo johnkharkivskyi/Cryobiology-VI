@@ -1,0 +1,5 @@
+device,setup,minutes_for_402_slices
+NVIDIA GeForce RTX 4060 Laptop GPU,"1 model, TTA 1",1.0492752899951787
+NVIDIA GeForce RTX 4060 Laptop GPU,"1 model, TTA 4",1.9496587333217879
+NVIDIA GeForce RTX 4060 Laptop GPU,"1 model, TTA 8",3.196491284169436
+NVIDIA GeForce RTX 4060 Laptop GPU,"16 models, TTA 4",32.14654343915675

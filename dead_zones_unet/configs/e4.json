@@ -1,0 +1,18 @@
+{
+  "slug": "cryo6-dzseg-e4",
+  "title": "dzseg E4: longer schedule, coarser model pixel, third seed (weights kept)",
+  "description": "Runs next to E3 on the same base (r34-comp-px06-fix). E1 stopped its models at epoch 5-26 and E2's fixed 100-epoch schedule raised F1 from 0.351 to 0.36 nested (0.396 at the best fixed threshold); the training loss was still falling at epoch 100. Hypotheses: (1) a 200-epoch schedule (same cosine shape); (2) a coarser model pixel, 1.0 um/px (more context per pixel, 2.8x fewer pixels; E1's 1.0 run was never trained properly; also a scale-diverse ensemble member); (3) the base with a third seed (with E2's seed 42 and E3's seed 7: the seed ensemble). Same predictions and weights as E3.",
+  "jobs_per_gpu": 2,
+  "hard_cap_min": 100,
+  "save_ckpt": true,
+  "common": {"encoder": "resnet34", "inputs": ["composite"], "px": 0.6, "epochs": 100, "steps": 50, "batch": 8,
+             "crop": 384, "use_val": false, "max_minutes": 55,
+             "predict": {"test": 8, "test_ms": 8, "all": 4}},
+  "systems": {
+    "r34-comp-px06-fix-e200": {"epochs": 200, "max_minutes": 85},
+    "r34-comp-px06-fix": {"seeds": [13]},
+    "r34-comp-px10-fix": {"px": 1.0}
+  },
+  "folds": ["f1", "f2", "f3", "f4"],
+  "seeds": [42]
+}

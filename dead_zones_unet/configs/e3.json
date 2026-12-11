@@ -1,0 +1,19 @@
+{
+  "slug": "cryo6-dzseg-e3",
+  "title": "dzseg E3: Lovasz loss, resolution augmentation, z-context, seed replicate (weights kept)",
+  "description": "Base = r34-comp-px06-fix, the best E2 system (resnet34, composite, 0.6 um/px, fixed 100-epoch schedule, last EMA weights, VAL stacks in training; nested F1 0.36 vs 0.195 of InstanSeg). Error anatomy of the base: 47% of the annotated zones get no prediction at all (max probability inside ~0; small faint gaps between cells), 15% are found with IoU 0.1-0.5 (predicted mask mostly smaller than the annotation), 38% are matched. Hypotheses: (1) Lovasz hinge added to BCE + Dice optimises the IoU of the zone masks directly (targets the 0.1-0.5 group); (2) resolution augmentation (the input crop is shrunk by up to 4x and enlarged back, the target stays sharp): stacks are imaged at 0.59-2.49 um/px and recall depends on the stack pixel; (3) z-context: the green channel of both neighbouring slices next to the composite (new input channels start at zero, the pretrained RGB filters stay; E1's z-variant was never trained properly because of the early stopping); (4) the base with another seed: noise level and a seed ensemble. Every job also predicts with multi-scale TTA (test_ms) and all 402 slices, and keeps its weights, so the final ensemble can be assembled from these runs.",
+  "jobs_per_gpu": 2,
+  "hard_cap_min": 80,
+  "save_ckpt": true,
+  "common": {"encoder": "resnet34", "inputs": ["composite"], "px": 0.6, "epochs": 100, "steps": 50, "batch": 8,
+             "crop": 384, "use_val": false, "max_minutes": 55,
+             "predict": {"test": 8, "test_ms": 8, "all": 4}},
+  "systems": {
+    "r34-comp-px06-fix": {"seeds": [7]},
+    "r34-comp-px06-fix-lov": {"loss": "bce_dice_lovasz"},
+    "r34-comp-px06-fix-lr": {"lowres_p": 0.5, "lowres_max": 4.0},
+    "r34-comp-px06-fix-z": {"inputs": ["composite", "green@-1", "green@+1"]}
+  },
+  "folds": ["f1", "f2", "f3", "f4"],
+  "seeds": [42]
+}
