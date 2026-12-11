@@ -47,7 +47,7 @@ CONFIG: Dict[str, Any] = {
     "weights_path": str(DEADZONE_WEIGHTS_PATH),
 
     # Output directory for results.
-    "out_dir": str(RESULTS_DIR / "deadzones"),
+    "out_dir": str(RESULTS_DIR / "deadzones" / "instanseg"),
 
     # --- Stack filter ---
     # List of stack numbers/names to process (empty list [] = process all).
@@ -605,30 +605,23 @@ def render_slice_overlay(comp_chw: np.ndarray,
     return out
 
 
-def remove_stale_outputs(stack_out: Path) -> List[Path]:
+def remove_stale_outputs(stack_out: Path, written_slices: Set[int]) -> List[Path]:
     """
-    Delete the files an earlier run left in stack_out that this export would
-    not overwrite, and return them:
-      - overlays/slice_*.png and montage.png: overlays are written only for
-        slices with zones, so an old image of a slice that has none now would
-        stay and show another run's zones and zone numbers;
-      - slices/*.jpg, labels/*.tif, slices.csv, summary.txt: written by the
-        U-Net stage (unet_dead_zones.py) into the same folder; after this export
-        masks/ and zones.csv are InstanSeg's, so those files would describe
-        other zones.
-    The slices/ and labels/ folders are removed when they end up empty;
-    overlays/ stays (its .gitkeep is part of the repository).
+    Delete the images of an earlier run that this export does not write again,
+    and return them: overlays are written only for slices with zones, so the
+    old overlay of a slice that has none now would stay and show another run's
+    zones and zone numbers; the same holds for montage.png when no slice has
+    zones now.
     """
-    old = sorted((stack_out / "overlays").glob("slice_*.png"))
-    old += sorted((stack_out / "slices").glob("*.jpg"))
-    old += sorted((stack_out / "labels").glob("*.tif"))
-    old += [p for p in (stack_out / "montage.png", stack_out / "slices.csv",
-                        stack_out / "summary.txt") if p.exists()]
+    old = []
+    for p in sorted((stack_out / "overlays").glob("slice_*.png")):
+        number = re.fullmatch(r"slice_(\d+)", p.stem)
+        if number is None or int(number.group(1)) not in written_slices:
+            old.append(p)
+    if not written_slices and (stack_out / "montage.png").exists():
+        old.append(stack_out / "montage.png")
     for p in old:
         p.unlink()
-    for d in (stack_out / "slices", stack_out / "labels"):
-        if d.is_dir() and not any(d.iterdir()):
-            d.rmdir()
     return old
 
 
@@ -649,19 +642,18 @@ def export_stack_results(out_dir: Union[str, Path],
       2) overlays/   — individual slice PNGs
       3) montage.png — all active slices on one image
       4) zones.csv   — per-zone volume & % of cell volume + TOTAL row
-    Files of an earlier run that this export would not overwrite (its own old
-    overlays and montage, the U-Net stage's outputs) are deleted first, see
-    remove_stale_outputs.
+    Images of an earlier run that this export does not write again are deleted
+    first, see remove_stale_outputs.
     """
     stack_out = Path(out_dir) / stack
     overlays_dir = stack_out / "overlays"
     masks_dir = stack_out / "masks"
     overlays_dir.mkdir(parents=True, exist_ok=True)
     masks_dir.mkdir(parents=True, exist_ok=True)
-    stale = remove_stale_outputs(stack_out)
+    written = {s_no for z, s_no in enumerate(slice_numbers) if all_slices or np.any(labels3d[z] > 0)}
+    stale = remove_stale_outputs(stack_out, written)
     if stale:
-        print(f"[{stack}] Removed {len(stale)} files of an earlier run "
-              f"(overlays/, montage.png, U-Net slices/, labels/, slices.csv, summary.txt) from {stack_out}")
+        print(f"[{stack}] Removed {len(stale)} images of an earlier run (slices without zones now)")
 
     # Save a binary mask for every slice so downstream volume analysis can
     # subtract only dead-zone pixels that overlap the spheroid mask.

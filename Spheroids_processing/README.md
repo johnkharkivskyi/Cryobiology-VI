@@ -33,10 +33,11 @@ python -m src.run_pipeline --start 1 --end 30
 
 Dead zones are found by the U-Net of `../dead_zones_unet` with the weights
 `models/dead_zones_unet.pt`, which are part of the repository. Its results go to
-`data/results/deadzones/zst_<id>/` (binary masks for `count_cells.py`, numbered zone
+`data/results/deadzones/unet/zst_<id>/` (binary masks for `count_cells.py`, numbered zone
 masks, per-slice and per-zone tables, an image of every slice, a summary).
 Use `--deadzone-device cpu` to run it on the CPU.
 
 The earlier InstanSeg model is still available with `--deadzone-model instanseg`; its
 checkpoint `models/dead_zones_instanseg.pth` is stored in the repository.
+Its results go to a separate folder, `data/results/deadzones/instanseg/zst_<id>/`.
 Override the weights of either model with `--deadzone-weights`.

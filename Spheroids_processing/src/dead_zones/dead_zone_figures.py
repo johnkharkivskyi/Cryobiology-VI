@@ -8,8 +8,8 @@ Layout:
     info area      spheroid area, zones, their area and share of the spheroid, probability-sum area; a table of the
                    zones of the slice (area, equivalent diameter, mean probability, 3D zone); the model and setting
 
-The zone number on the figure is the value of that zone in deadzones/zst_<id>/labels/<slice>.tif and the `zone`
-column of deadzones/zst_<id>/zones.csv. The stage computes all numbers; this module only draws them.
+The zone number on the figure is the value of that zone in deadzones/unet/zst_<id>/labels/<slice>.tif and the `zone`
+column of deadzones/unet/zst_<id>/zones.csv. The stage computes all numbers; this module only draws them.
 """
 from dataclasses import dataclass, field
 from functools import lru_cache

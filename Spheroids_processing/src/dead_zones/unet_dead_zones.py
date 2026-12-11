@@ -17,7 +17,8 @@ Input:
     data/processed_data/masks/zst_<id>_<z>.tif      spheroid mask (optional: only for the outline, the spheroid area
                                                     and the zone share of it; filled as in count_cells.py)
 
-Output, in --out/zst_<id>/ (default data/results/deadzones/zst_<id>/):
+Output, in --out/zst_<id>/ (default data/results/deadzones/unet/zst_<id>/; the InstanSeg stage writes to
+data/results/deadzones/instanseg/):
     masks/zst_<id>_<z>.tif    binary dead-zone mask (0 / 255) of every slice, the input of count_cells --deadzone-masks
                               (same format as link_zones_lsm.py)
     labels/zst_<id>_<z>.tif   uint16 zone numbers (0 = background, 1..n = zone number on the slice)
@@ -29,9 +30,8 @@ Output, in --out/zst_<id>/ (default data/results/deadzones/zst_<id>/):
                               centroid, share inside the spheroid outline
     summary.txt               per stack: zones 2D / 3D, slices with a zone, total area and volume, zone share of the
                               spheroid
-Images of an earlier run that this run does not overwrite are deleted first (remove_stale_images): overlays/slice_*.png
-and montage.png of the InstanSeg stage (link_zones_lsm.py writes into the same folder; after this run masks/ and
-zones.csv are the U-Net's, so those images would show other zones and numbers) and this stage's own slices/*.jpg.
+Slice images of an earlier run that this run does not draw again (all of them with --no_images) are deleted first
+(remove_stale_images), so no image of another run stays next to this run's masks and tables.
 
 Volume = dz x sum of the slice areas (Cavalieri). The probability-sum estimate (sum of p x pixel area, no threshold)
 agreed better with the annotated volume in cross-validation than the masks did (Pearson 0.86 vs 0.79 over 20 stacks;
@@ -156,14 +156,13 @@ def zone_ids_3d(labels: list[np.ndarray], slice_numbers: list[int]) -> dict[tupl
             for obj, members in enumerate(res["components"], start=1) for m in members}
 
 
-def remove_stale_images(out_dir: Path) -> list[Path]:
-    """Delete the images an earlier run left in out_dir that this run would not overwrite; return them.
+def remove_stale_images(out_dir: Path, written_stems: set[str]) -> list[Path]:
+    """Delete the slice images (slices/*.jpg) of an earlier run that this run does not write again; return them.
 
-    overlays/slice_*.png and montage.png come from the InstanSeg stage (link_zones_lsm.py); slices/*.jpg are this
-    stage's own (kept otherwise with --no_images). The folders stay (overlays/.gitkeep is part of the repository).
+    written_stems: the slices this run draws (none with --no_images), so no image of another run stays next to
+    this run's masks and tables.
     """
-    old = sorted((out_dir / "overlays").glob("slice_*.png")) + sorted((out_dir / "slices").glob("*.jpg"))
-    old += [p for p in (out_dir / "montage.png",) if p.exists()]
+    old = [p for p in sorted((out_dir / "slices").glob("*.jpg")) if p.stem not in written_stems]
     for p in old:
         p.unlink()
     return old
@@ -191,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--meta_dir", type=Path, default=PROCESSED_DATA_DIR)
     parser.add_argument("--masks_dir", type=Path, default=PROCESSED_DATA_DIR / "masks",
                         help="Spheroid masks of get_masks.py (for the outline and the zone share of the spheroid).")
-    parser.add_argument("--out", type=Path, default=RESULTS_DIR / "deadzones",
+    parser.add_argument("--out", type=Path, default=RESULTS_DIR / "deadzones" / "unet",
                         help="Results folder; the stack goes to <out>/zst_<id>/.")
     parser.add_argument("--model", type=Path, default=UNET_WEIGHTS_PATH, help="Model file (*.pt) of dead_zones_unet.")
     parser.add_argument("--dz_root", type=Path, default=UNET_CODE_DIR, help="Folder of the dead_zones_unet code.")
@@ -237,9 +236,9 @@ def main(argv: list[str] | None = None) -> int:
     masks_dir, labels_dir, images_dir = out_dir / "masks", out_dir / "labels", out_dir / "slices"
     for d in (masks_dir, labels_dir) + (() if args.no_images else (images_dir,)):
         d.mkdir(parents=True, exist_ok=True)
-    stale = remove_stale_images(out_dir)
+    stale = remove_stale_images(out_dir, set() if args.no_images else set(data.stems))
     if stale:
-        print(f"Removed {len(stale)} images of an earlier run (overlays/, montage.png, slices/)")
+        print(f"Removed {len(stale)} slice images of an earlier run (slices/)")
     zones_csv = out_dir / "zones.csv"
     slice_numbers = [int(s.rsplit("_", 1)[1]) for s in data.stems]
     ids3d = zone_ids_3d([labels[s] for s in data.stems], slice_numbers)

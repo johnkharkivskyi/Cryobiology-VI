@@ -292,6 +292,8 @@ def run_pipeline(
         output_path = PROJECT_DIR / output_path
     output_path.mkdir(parents=True, exist_ok=True)
 
+    # Dead-zone results: one folder per model (deadzones/unet/, deadzones/instanseg/), zst_<id>/ per stack.
+    deadzone_dir = output_path / "deadzones" / deadzone_model
     processed_dir = PROCESSED_DATA_DIR
     masks_dir = processed_dir / "masks"
     green_dir = processed_dir / "green"
@@ -390,7 +392,7 @@ def run_pipeline(
                     "--meta_dir", str(processed_dir),
                     "--masks_dir", str(masks_dir),
                     "--model", str(deadzone_weights_path),
-                    "--out", str(output_path / "deadzones"),
+                    "--out", str(deadzone_dir),
                     *(["--device", deadzone_device] if deadzone_device is not None else []),
                 ],
             )
@@ -402,7 +404,7 @@ def run_pipeline(
                     "--lsm", str(stack_sources[stack_num]),
                     "--files", f"zst_{stack_id}",
                     "--weights", str(deadzone_weights_path),
-                    "--out", str(output_path / "deadzones"),
+                    "--out", str(deadzone_dir),
                 ],
             )
         commands = [
@@ -435,7 +437,7 @@ def run_pipeline(
                     ),
                     "--packing", str(packing_fraction),
                     "--deadzone-masks",
-                    str(output_path / "deadzones" / f"zst_{stack_id}" / "masks"),
+                    str(deadzone_dir / f"zst_{stack_id}" / "masks"),
                 ],
             ),
             (

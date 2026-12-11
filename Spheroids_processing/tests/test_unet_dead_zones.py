@@ -36,21 +36,21 @@ def touch(path):
 
 
 class StaleImageTests(unittest.TestCase):
-    def test_unet_stage_removes_images_of_an_earlier_run(self):
+    def test_unet_stage_removes_only_slice_images_it_does_not_draw_again(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            stale = [out / "overlays" / "slice_003.png", out / "montage.png", out / "slices" / "zst_001_003.jpg"]
-            kept = [out / "overlays" / ".gitkeep", out / "masks" / "zst_001_003.tif", out / "zones.csv"]
-            for p in stale + kept:
+            drawn = out / "slices" / "zst_001_001.jpg"            # drawn again by this run: kept
+            stale = out / "slices" / "zst_001_031.jpg"            # a slice this stack no longer has
+            kept = [drawn, out / "masks" / "zst_001_001.tif", out / "zones.csv"]
+            for p in kept + [stale]:
                 touch(p)
 
-            removed = U.remove_stale_images(out)
-
-            self.assertEqual(sorted(removed), sorted(stale))
-            self.assertTrue(all(not p.exists() for p in stale))
+            self.assertEqual(U.remove_stale_images(out, {"zst_001_001"}), [stale])
             self.assertTrue(all(p.exists() for p in kept))
 
-    def test_instanseg_export_removes_overlays_of_an_earlier_run(self):
+            self.assertEqual(U.remove_stale_images(out, set()), [drawn])   # --no_images: no image stays
+
+    def test_instanseg_export_removes_overlays_of_slices_without_zones_now(self):
         stats = {"summary": {"total_deadzone_volume_um3": 0.0, "deadzone_percent_of_cell": 0.0},
                  "meta": {"unit": "um", "slices_with_deadzones": 1}}
         lsm = np.zeros((2, 2, 16, 16), dtype=np.uint8)
@@ -60,10 +60,6 @@ class StaleImageTests(unittest.TestCase):
             stack_out = Path(tmp) / "zst_001"
             touch(stack_out / "overlays" / "slice_001.png")   # an earlier run found a zone on slice 1
             touch(stack_out / "overlays" / ".gitkeep")
-            unet = [stack_out / "slices" / "zst_001_001.jpg", stack_out / "labels" / "zst_001_001.tif",
-                    stack_out / "slices.csv", stack_out / "summary.txt"]
-            for p in unet:                                     # outputs of an earlier U-Net run
-                touch(p)
 
             L.export_stack_results(tmp, "zst_001", lsm, [1, 2], labels3d, [], stats)
 
@@ -71,9 +67,6 @@ class StaleImageTests(unittest.TestCase):
             self.assertTrue((stack_out / "overlays" / "slice_002.png").exists())
             self.assertTrue((stack_out / "overlays" / ".gitkeep").exists())
             self.assertTrue((stack_out / "montage.png").exists())
-            self.assertTrue(all(not p.exists() for p in unet))
-            self.assertFalse((stack_out / "slices").exists())
-            self.assertFalse((stack_out / "labels").exists())
             self.assertTrue((stack_out / "masks" / "zst_001_001.tif").exists())
             self.assertTrue((stack_out / "zones.csv").exists())
 
