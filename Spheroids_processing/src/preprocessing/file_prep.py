@@ -22,7 +22,6 @@ def main():
     print(f"Found {len(lsm_files)} .lsm files to process.")
 
     for lsm_file_path in lsm_files:
-        print(f"\n--- Processing {lsm_file_path.name} ---")
         with tifffile.TiffFile(str(lsm_file_path)) as tif:
             series = tif.series[0]
             axes = series.axes
@@ -42,7 +41,6 @@ def main():
                 f.write(f"{voxel_size_x*1e6:.5f}\n")
                 f.write(f"{voxel_size_y*1e6:.5f}\n")
                 f.write(f"{voxel_size_z*1e6:.5f}\n")
-            print(f"Voxel sizes written to {voxel_info_file}")
 
             ax_map = {ax: i for i, ax in enumerate(axes)}
             has_Z = 'Z' in ax_map
@@ -109,9 +107,12 @@ def main():
                     combined = combined_f.astype(dtype)
 
                 tifffile.imwrite(str(combined_dir / slice_filename), combined)
-                print(f"  Saved slice {z}: {slice_filename}")
 
-    print("\nDone. All files processed. Outputs written to:", processed_data_dir)
+            print(f"{lsm_file_path.name}: {Z} slices {H}x{W} px, voxel "
+                  f"{voxel_size_x*1e6:.3f} x {voxel_size_y*1e6:.3f} x {voxel_size_z*1e6:.3f} um -> "
+                  f"{lsm_file_path.stem}_001..{Z:03d}.tif")
+
+    print(f"Outputs: {processed_data_dir} (green/, red/, combined/, voxel_size_<stack>.txt)")
 
 if __name__ == '__main__':
     main()

@@ -220,9 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     data = StackData(args.green_dir, args.combined_dir, args.meta_dir, args.id)
     net, cfg = I.load_model(args.model, device)
-    print(f"Stack {args.id}: {len(data.stems)} slices | model {args.model.name} | inputs {cfg['inputs']} | "
-          f"px {cfg['px']} um | TTA {args.tta} | {device}")
-    print(f"Voxel size: {data.vox[0]:.5f} x {data.vox[1]:.5f} x {data.vox[2]:.5f} um | setting {setting}")
+    print(f"Stack {args.id}: {len(data.stems)} slices, voxel {data.vox[0]:.3f} x {data.vox[1]:.3f} x "
+          f"{data.vox[2]:.3f} um")
+    print(f"Model: {args.model.name} (U-Net {cfg.get('encoder', '?')}, {'+'.join(cfg['inputs'])} at {cfg['px']} "
+          f"um/px, TTA {args.tta}, {device}); zones: probability >= {setting['thresh']}, "
+          f"area >= {setting.get('min_area')} um^2")
 
     probs = {}
     with torch.no_grad():
@@ -237,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         d.mkdir(parents=True, exist_ok=True)
     stale = remove_stale_images(out_dir)
     if stale:
-        print(f"Removed {len(stale)} images of an earlier run (overlays/, montage.png, slices/) from {out_dir}")
+        print(f"Removed {len(stale)} images of an earlier run (overlays/, montage.png, slices/)")
     zones_csv = out_dir / "zones.csv"
     slice_numbers = [int(s.rsplit("_", 1)[1]) for s in data.stems]
     ids3d = zone_ids_3d([labels[s] for s in data.stems], slice_numbers)
@@ -290,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
                          max_probability=round(float(prob.max()), 3),
                          spheroid_area_um2=round(sph_area, 1) if sph_area is not None else np.nan,
                          zone_pct_of_spheroid=round(100 * area_um2 / sph_area, 2) if sph_area else np.nan))
-        print(f"Processed {s}: {n} dead zones.")
+    print(f"Zones per slice {slice_numbers[0]:03d}..{slice_numbers[-1]:03d}: {' '.join(str(r['zones']) for r in rows)}")
     per_slice = pd.DataFrame(rows)
     csv_path = out_dir / "slices.csv"
     per_slice.to_csv(csv_path, index=False)
@@ -302,10 +304,12 @@ def main(argv: list[str] | None = None) -> int:
     if no_spheroid:
         share = (f"Spheroid masks missing for {len(no_spheroid)} of {len(data.stems)} slices in {args.masks_dir} "
                  "(run get_masks first or pass --masks_dir): the zone share of the spheroid is not computed.")
+        share_short = "share of the spheroid not computed (spheroid masks missing)"
     else:
         sph_total = float(per_slice.spheroid_area_um2.sum())
         share = (f"Dead-zone share of the spheroid (sum of zone areas / sum of spheroid outline areas): masks "
                  f"{100 * area / sph_total:.2f}%, probability sum {100 * soft / sph_total:.2f}%")
+        share_short = f"{100 * soft / sph_total:.2f}% / {100 * area / sph_total:.2f}% of the spheroid"
     lines = [
         f"Dataset: {args.id}",
         f"Model: {args.model.name} (dead_zones_unet U-Net, one network), TTA {args.tta}",
@@ -328,13 +332,16 @@ def main(argv: list[str] | None = None) -> int:
         lines.append("WARNING: low-dye stack. It was excluded from the evaluation of the model; check the slice images.")
     summary_path = out_dir / "summary.txt"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines[3:11]))
-    print(f"Per-slice table: {csv_path}")
-    print(f"Per-zone table: {zones_csv}")
-    print(f"Binary masks (for count_cells): {masks_dir}")
-    if not args.no_images:
-        print(f"Slice images: {images_dir} ({len(data.stems)} images, {t_images:.1f} s)")
-    print(f"Summary: {summary_path}")
+    print(f"Dead zones: {int(per_slice.zones.sum())} on {int((per_slice.zones > 0).sum())} of {len(data.stems)} "
+          f"slices; {n_3d} across slices ({link_rule})")
+    print(f"Dead-zone volume: {soft * data.dz():.1f} um^3 by probability sum (recommended), "
+          f"{area * data.dz():.1f} um^3 by masks; {share_short}")
+    if no_spheroid:
+        print(share)
+    if low_dye:
+        print(lines[-1])
+    images = "" if args.no_images else f"slices/ ({len(data.stems)} images, {t_images:.1f} s), "
+    print(f"Outputs: {out_dir} (masks/, labels/, {images}slices.csv, zones.csv, summary.txt)")
     return 0
 
 

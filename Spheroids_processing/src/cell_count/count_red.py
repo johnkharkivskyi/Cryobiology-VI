@@ -132,13 +132,14 @@ def main(argv: list[str] | None = None) -> int:
             image_path, args.masks_dir, counter, overlay_dir, nuclei_masks_dir
         )
         results.append((image_path.name, count))
-        print(f"Processed {image_path.name}: {count} red-labelled nuclei.")
 
     summary = pd.DataFrame(results, columns=("Filename", "Detected_Red_Cells"))
     summary_path = overlay_dir / f"nuclei_count_summary_{args.id}.csv"
     summary.to_csv(summary_path, index=False)
-    print(f"Count summary saved to: {summary_path}")
-    print(f"2D nuclei masks saved to: {nuclei_masks_dir}")
+    counts = [count for _, count in results]
+    print(f"Red-labelled nuclei: {sum(counts)} on {sum(c > 0 for c in counts)} of {len(counts)} slices")
+    print(f"Per slice {image_paths[0].stem[-3:]}..{image_paths[-1].stem[-3:]}: {' '.join(map(str, counts))}")
+    print(f"Outputs: {summary_path}; overlays in {overlay_dir}; 2D nuclei masks in {nuclei_masks_dir}")
     return 0
 
 

@@ -4,6 +4,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 
@@ -26,6 +28,141 @@ DEADZONE_MODELS = {"unet": UNET_WEIGHTS_PATH, "instanseg": DEADZONE_WEIGHTS_PATH
 PROJECT_DIR = PROJECT_ROOT
 SRC_DIR = Path(__file__).resolve().parent
 STACK_FILE_PATTERN = re.compile(r"zst_(\d{3})\.lsm$", re.IGNORECASE)
+
+# A Python warning as printed to stderr: "<file>:<line>: <Category>Warning: <message>", then the source line.
+WARNING_PATTERN = re.compile(r"^(?P<file>.+?):\d+: (?P<category>\w*Warning): (?P<message>.*)$")
+
+# Lines of the stage outputs shown in the console after "[OK]"; the log keeps the whole output.
+KEY_LINE_PATTERNS = tuple(re.compile(pattern) for pattern in (
+    r"^zst_\d{3}\.lsm: \d+ slices",                    # file_prep
+    r"^Global median threshold",                        # get_masks
+    r"^Processing complete\. Total objects detected",   # get_cell_size
+    r"^Calculated Unit Cell Area",                      # get_cell_size
+    r"^Dead zones: ",                                   # unet_dead_zones
+    r"^Dead-zone volume: ",                             # unet_dead_zones
+    r"^\[zst_\d{3}\] Zones: ",                          # link_zones_lsm (InstanSeg)
+    r"^Estimated spheroid volume",                      # count_cells
+    r"^Dead-zone volume subtracted",                    # count_cells
+    r"^Expected cell count E\[N\]",                     # count_cells
+    r"^Red-labelled nuclei: ",                          # count_red
+    r"^Mean equivalent-circle diameter",                # summarize_cells
+    r"^Monte Carlo N: ",                                # mc_cells
+    r"^WARNING",                                        # a stage's own warning, e.g. a low-dye stack
+))
+
+
+def short_paths(text):
+    """Write paths inside the project folder relative to it."""
+    for root in (str(PROJECT_DIR), PROJECT_DIR.as_posix()):
+        text = text.replace(root + "\\", "").replace(root + "/", "").replace(root, ".")
+    return text
+
+
+def warning_source(file_name):
+    """Package that raised a warning (the folder after site-packages), else the file."""
+    parts = re.split(r"[\\/]", file_name)
+    if "site-packages" in parts[:-1]:
+        return parts[parts.index("site-packages") + 1]
+    return file_name
+
+
+def clean_output(text):
+    """Stage output for the log: project paths relative, every Python warning on one line with the number of
+    repeats, no leading, trailing or repeated blank lines."""
+    lines = short_paths(text).splitlines()
+    items, repeats = [], {}
+    i = 0
+    while i < len(lines):
+        match = WARNING_PATTERN.match(lines[i])
+        if match:
+            if i + 1 < len(lines) and lines[i + 1].startswith((" ", "\t")):
+                i += 1  # the source line Python prints under a warning
+            key = (f"warning ({warning_source(match['file'])}): {match['category']}: "
+                   f"{match['message'].strip()}")
+            if key not in repeats:
+                items.append(key)
+                repeats[key] = 0
+            repeats[key] += 1
+        elif lines[i].strip() or (items and items[-1] != ""):
+            items.append(lines[i].rstrip())
+        i += 1
+    while items and items[-1] == "":
+        items.pop()
+    return "\n".join(f"{item} (x{repeats[item]})" if repeats.get(item, 0) > 1 else item for item in items)
+
+
+def key_lines(output):
+    """The lines of a cleaned stage output that the console shows."""
+    return [line for line in output.splitlines() if any(p.match(line) for p in KEY_LINE_PATTERNS)]
+
+
+def command_text(command):
+    """A command for the log: 'python' for this interpreter, project paths relative."""
+    parts = []
+    for arg in command:
+        arg = "python" if arg == sys.executable else short_paths(str(arg))
+        parts.append(f'"{arg}"' if " " in arg else arg)
+    return " ".join(parts)
+
+
+def format_seconds(seconds):
+    if seconds < 60:
+        return f"{seconds:.1f} с"
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} хв {rest:02d} с"
+
+
+def code_version():
+    """Branch and commit of the code ('+ незакомічені зміни' if tracked files differ), or '' without git."""
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(PROJECT_DIR), *args],
+            capture_output=True, text=True, timeout=10, check=True,
+        ).stdout.strip()
+
+    try:
+        branch = git("rev-parse", "--abbrev-ref", "HEAD")
+        commit = git("rev-parse", "--short", "HEAD")
+        changed = git("status", "--porcelain", "--untracked-files=no")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return f"{branch} @ {commit}" + (" + незакомічені зміни" if changed else "")
+
+
+def start_log(log_path, title, details):
+    """Start a log anew: one run per file, so the log always describes the current results."""
+    version = code_version()
+    header = [f"{title} | {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" | код: {version}" if version else "")]
+    header += [*details, f"Python: {sys.executable}"]
+    log_path.write_text("\n".join(header) + "\n", encoding="utf-8")
+
+
+def stack_summary(outputs):
+    """One line with the main results of a stack, from the outputs of its stages."""
+    text = "\n".join(outputs)
+    parts = []
+    cells = re.search(r"^Integer point estimate: (\d+)", text, re.M)
+    if cells:
+        parts.append(f"клітин ≈ {cells[1]}")
+    mc = re.search(r"^Monte Carlo N: mean=([\d.]+).*95%=\[([\d.]+); ([\d.]+)\]", text, re.M)
+    if mc:
+        parts.append(f"Монте-Карло {float(mc[1]):.0f} (95%: {float(mc[2]):.0f}–{float(mc[3]):.0f})")
+    zones = re.search(r"^Dead zones: (\d+) on (\d+) of \d+ slices; (\d+) across", text, re.M)
+    zones_instanseg = re.search(r"^\[zst_\d{3}\] Zones: (\d+) \| Total dead-zone volume: ([\d,.]+) um\^3", text, re.M)
+    if zones:
+        parts.append(f"мертві зони: {zones[1]} на {zones[2]} зрізах, {zones[3]} тривимірних")
+    elif zones_instanseg:
+        parts.append(f"мертві зони (InstanSeg): {zones_instanseg[1]} тривимірних, {zones_instanseg[2]} мкм³")
+    red = re.search(r"^Red-labelled nuclei: (\d+)", text, re.M)
+    if red:
+        parts.append(f"червоних ядер {red[1]}")
+    return "; ".join(parts)
+
+
+def console(text):
+    """Print text that may hold characters the console encoding lacks."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, errors="backslashreplace").decode(encoding))
 
 
 def get_raw_dirs(raw_dir=None):
@@ -58,9 +195,10 @@ def discover_stacks(raw_dirs, start_stack, end_stack):
 
 
 def run_step(label, command, log_path):
-    """Run one pipeline command and retain its output in the stack log."""
+    """Run one pipeline command: its cleaned output goes to the log, its key lines to the console."""
     child_env = os.environ.copy()
     child_env["PYTHONIOENCODING"] = "utf-8"
+    started = time.perf_counter()
     result = subprocess.run(
         command,
         cwd=PROJECT_DIR,
@@ -72,28 +210,25 @@ def run_step(label, command, log_path):
         env=child_env,
         check=False,
     )
-    output = result.stdout or ""
+    elapsed = format_seconds(time.perf_counter() - started)
+    output = clean_output(result.stdout or "")
+    status = "OK" if result.returncode == 0 else f"ПОМИЛКА, код {result.returncode}"
     with log_path.open("a", encoding="utf-8") as log_file:
-        log_file.write(f"\n=== {label} ===\n")
-        log_file.write(f"$ {' '.join(command)}\n")
-        log_file.write(output)
-        if output and not output.endswith("\n"):
-            log_file.write("\n")
+        log_file.write(f"\n=== {label}: {status}, {elapsed} ===\n")
+        log_file.write(f"$ {command_text(command)}\n")
+        if output:
+            log_file.write(output + "\n")
 
     if result.returncode == 0:
-        print(f"[OK] {label}")
-        if output.strip():
-            excerpt = "\n".join(output.strip().splitlines()[-3:])
-            console_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-            print(excerpt.encode(console_encoding, errors="backslashreplace").decode(console_encoding))
+        print(f"[OK] {label} ({elapsed})")
+        for line in key_lines(output):
+            console(f"     {line}")
         return True, output
 
-    print(f"[ПОМИЛКА] Етап «{label}» завершився з кодом {result.returncode}.")
-    if output.strip():
-        excerpt = "\n".join(output.strip().splitlines()[-20:])
-        console_encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-        print(excerpt.encode(console_encoding, errors="backslashreplace").decode(console_encoding))
-    print(f"Повний журнал: {log_path}")
+    print(f"[ПОМИЛКА] Етап «{label}» завершився з кодом {result.returncode} ({elapsed}).")
+    if output:
+        console("\n".join(output.splitlines()[-20:]))
+    print(f"Повний журнал: {short_paths(str(log_path))}")
     return False, output
 
 
@@ -130,12 +265,14 @@ def run_pipeline(
     stacks = discover_stacks(raw_dirs, start_stack, end_stack)
     missing = [number for number in range(start_stack, end_stack + 1) if number not in stacks]
 
-    print(f"=== Обробка стеків {start_stack}..{end_stack} ===")
-    for raw_path in raw_dirs:
-        print(f"Джерело: {raw_path}")
-    print(f"Знайдено стеків: {len(stacks)} із {end_stack - start_stack + 1}")
-    for number, path in sorted(stacks.items()):
-        print(f"  {number:03d}: {path}")
+    run_started = time.perf_counter()
+    print(f"=== Стеки {start_stack:03d}..{end_stack:03d}: знайдено {len(stacks)} із {end_stack - start_stack + 1} "
+          f"({', '.join(short_paths(str(path)) for path in raw_dirs)}) ===")
+    print(f"Мертві зони: {'U-Net' if deadzone_model == 'unet' else 'InstanSeg'} "
+          f"({short_paths(str(deadzone_weights_path))})")
+    if dry_run:
+        for number, path in sorted(stacks.items()):
+            print(f"  {number:03d}: {short_paths(str(path))}")
 
     if missing:
         print("[ПОМИЛКА] Не знайдено вихідні файли для стеків: " + ", ".join(f"{n:03d}" for n in missing))
@@ -198,12 +335,17 @@ def run_pipeline(
             str(processed_dir),
         ]
         prep_log = output_path / f"preparation_{source_path.parent.name}_{source_path.name}.log"
-        prep_ok, _ = run_step(f"Підготовка вихідних файлів із {source_path}", command, prep_log)
+        start_log(prep_log, "Підготовка вихідних файлів", [
+            f"Джерело: {short_paths(str(source_path))} (усі .lsm у папці; у цьому запуску потрібні стеки "
+            f"{', '.join(f'{n:03d}' for n in sorted(numbers))})",
+        ])
+        prep_ok, _ = run_step(f"Підготовка вихідних файлів із {short_paths(str(source_path))}", command, prep_log)
         if not prep_ok:
             failed_stacks.update(numbers)
             if stop_on_error:
                 return 1
 
+    summaries = {}
     for stack_num in sorted(stacks):
         stack_id = f"{stack_num:03d}"
         if stack_num in failed_stacks:
@@ -211,8 +353,17 @@ def run_pipeline(
             continue
 
         print(f"\n=== Стек {stack_id} ===")
+        stack_started = time.perf_counter()
         log_path = output_path / f"{stack_id}_pipeline.log"
         slice_count = len(list(green_dir.glob(f"zst_{stack_id}_*.tif")))
+        start_log(log_path, f"Стек {stack_id}", [
+            f"Джерело: {short_paths(str(stacks[stack_num]))}, зрізів: {slice_count}",
+            f"Мертві зони: {'U-Net' if deadzone_model == 'unet' else 'InstanSeg'}, "
+            f"{short_paths(str(deadzone_weights_path))}"
+            + (f", пристрій {deadzone_device}" if deadzone_device else "")
+            + f"; клітини: пристрій {cell_device or 'auto'}; P = {packing_fraction}; "
+            f"CV 3D: {cell_cv_3d if cell_cv_3d is not None else 'оцінюється за профілями'}",
+        ])
         if slice_count == 0:
             print(f"[ПОМИЛКА] Для стека {stack_id} не створено TIFF-зрізи в {green_dir}.")
             failed_stacks.add(stack_num)
@@ -338,8 +489,10 @@ def run_pipeline(
 
         stack_ok = True
         mc_output = ""
+        outputs = []
         for label, command in commands:
             step_ok, output = run_step(label, command, log_path)
+            outputs.append(output)
             if label == "Оцінювання методом Монте-Карло":
                 mc_output = output
             if not step_ok:
@@ -352,11 +505,21 @@ def run_pipeline(
             continue
 
         mc_report = output_path / f"{stack_id}_mc_summary.txt"
-        mc_report.write_text(mc_output, encoding="utf-8")
+        mc_report.write_text(mc_output + "\n", encoding="utf-8")
+        summaries[stack_id] = stack_summary(outputs)
+        done = f"Стек {stack_id} готовий за {format_seconds(time.perf_counter() - stack_started)}"
+        console(f"{done}: {summaries[stack_id]}")
+        with log_path.open("a", encoding="utf-8") as log_file:
+            log_file.write(f"\n=== {done} ===\n{summaries[stack_id]}\n")
 
     successful = len(stacks) - len(failed_stacks.intersection(stacks))
-    print(f"\n=== Завершено: успішно {successful}, із помилками/пропусками {len(failed_stacks)} ===")
-    print(f"Результати: {output_path}")
+    print(f"\n=== Завершено за {format_seconds(time.perf_counter() - run_started)}: успішно {successful}, "
+          f"із помилками/пропусками {len(failed_stacks)} ===")
+    for stack_id, summary in summaries.items():
+        console(f"  {stack_id}: {summary}")
+    if failed_stacks:
+        print("  Не оброблено: " + ", ".join(f"{n:03d}" for n in sorted(failed_stacks)))
+    print(f"Результати: {short_paths(str(output_path))}; журнали: <стек>_pipeline.log")
     return 1 if failed_stacks else 0
 
 
