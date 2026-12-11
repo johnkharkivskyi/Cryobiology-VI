@@ -14,6 +14,7 @@ import pandas as pd
 from src.cell_count.cell_count_math import (
     cell_volume_moments,
     _estimate_3d_cell_params_with_status,
+    cv_method_uk,
 )
 
 
@@ -35,19 +36,19 @@ def simulate_cell_counts(
     """
     areas = np.asarray(profile_areas_um2, dtype=float)
     if not np.isfinite(spheroid_volume_um3) or spheroid_volume_um3 <= 0:
-        raise ValueError("Spheroid volume must be finite and positive.")
+        raise ValueError("Об'єм сфероїда має бути скінченним і додатним.")
     if not np.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
-        raise ValueError("Packing fraction must be in the interval (0, 1].")
+        raise ValueError("Коефіцієнт заповнення має бути в інтервалі (0, 1].")
     if cell_cv_3d is not None and (
         not np.isfinite(cell_cv_3d) or cell_cv_3d < 0
     ):
-        raise ValueError("3D cell-diameter CV must be finite and non-negative.")
+        raise ValueError("CV діаметра 3D-клітин має бути скінченним і невід'ємним.")
     if areas.ndim != 1 or len(areas) < 2:
-        raise ValueError("At least two cell-profile areas are required.")
+        raise ValueError("Потрібні площі щонайменше двох профілів клітин.")
     if not np.isfinite(areas).all() or np.any(areas <= 0):
-        raise ValueError("Cell-profile areas must be finite and positive.")
+        raise ValueError("Площі профілів клітин мають бути скінченними й додатними.")
     if iterations < 1:
-        raise ValueError("Monte Carlo iterations must be at least one.")
+        raise ValueError("Ітерацій Монте-Карло має бути щонайменше одна.")
 
     profile_diameters_2d = 2.0 * np.sqrt(areas / np.pi)
     reference_mean_diameter_2d = float(profile_diameters_2d.mean())
@@ -118,27 +119,27 @@ def simulate_cell_counts(
 def read_spheroid_volume(analysis_path: Path) -> float:
     """Read the measured volume from the slice analysis written by count_cells."""
     if not analysis_path.is_file():
-        raise FileNotFoundError(f"Slice analysis not found: {analysis_path}")
+        raise FileNotFoundError(f"Не знайдено аналіз за зрізами: {analysis_path}")
     analysis = pd.read_csv(analysis_path)
     if "Volume" not in analysis.columns:
         raise ValueError(
-            f"{analysis_path} must contain a 'Volume' column from count_cells.py."
+            f"{analysis_path} має містити стовпець 'Volume' з count_cells.py."
         )
     volumes = pd.to_numeric(analysis["Volume"], errors="coerce").to_numpy(dtype=float)
     if not np.isfinite(volumes).all() or np.any(volumes < 0):
-        raise ValueError(f"{analysis_path} contains invalid slice volumes.")
+        raise ValueError(f"{analysis_path} містить некоректні об'єми зрізів.")
     volume_um3 = float(volumes.sum())
     if volume_um3 <= 0:
-        raise ValueError(f"{analysis_path} has no positive spheroid volume.")
+        raise ValueError(f"У {analysis_path} немає додатного об'єму сфероїда.")
     return volume_um3
 
 
 def read_profile_areas(areas_path: Path) -> np.ndarray:
     if not areas_path.is_file():
-        raise FileNotFoundError(f"Cell-profile areas not found: {areas_path}")
+        raise FileNotFoundError(f"Не знайдено площі профілів клітин: {areas_path}")
     areas = pd.read_csv(areas_path)
     if "area_um2" not in areas.columns:
-        raise ValueError(f"{areas_path} must contain an 'area_um2' column.")
+        raise ValueError(f"{areas_path} має містити стовпець 'area_um2'.")
     return pd.to_numeric(areas["area_um2"], errors="coerce").to_numpy(dtype=float)
 
 
@@ -177,29 +178,29 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
     )
 
-    print(f"Spheroid volume (fixed): {volume_um3:.2f} um^3")
-    print(f"Cell profiles bootstrapped: {len(profile_areas_um2)}")
-    print(f"Packing fraction P: {args.packing:.3f}")
-    print(f"3D cell-diameter CV: {result['cell_cv_3d']:.5f}")
-    print(f"3D cell-diameter CV estimation: {result['cell_cv_estimation_method']}")
-    print("2D profile sizes are not used as a proxy for the 3D cell-size CV.")
+    print(f"Об'єм сфероїда (фіксований): {volume_um3:.2f} мкм³")
+    print(f"Профілів клітин для бутстрепу: {len(profile_areas_um2)}")
+    print(f"Коефіцієнт заповнення P: {args.packing:.3f}")
+    print(f"CV діаметра 3D-клітин: {result['cell_cv_3d']:.5f}")
+    print(f"Спосіб оцінки CV діаметра 3D-клітин: {cv_method_uk(result['cell_cv_estimation_method'])}")
+    print("Розміри 2D-профілів не використовуються як замінник CV розміру 3D-клітин.")
     print(
-        "Mean E[N] across bootstrap samples: "
+        "Середнє E[N] за бутстреп-вибірками: "
         f"{result['bootstrap_expected_count']:.2f}"
     )
     print(
-        "Mean theoretical D(N) across bootstrap samples: "
+        "Середня теоретична D(N) за бутстреп-вибірками: "
         f"{result['mean_theoretical_variance']:.2f}"
     )
     print(
-        "SD from bootstrap uncertainty in E[N]: "
+        "SD через невизначеність E[N] (бутстреп): "
         f"{result['parameter_uncertainty_sd']:.2f}"
     )
     print(
-        "Monte Carlo N: "
-        f"mean={result['simulated_mean']:.2f}, "
+        "Монте-Карло N: "
+        f"середнє={result['simulated_mean']:.2f}, "
         f"sd={result['simulated_sd']:.2f}, "
-        f"median={result['median']:.2f}, "
+        f"медіана={result['median']:.2f}, "
         f"95%=[{result['ci95_low']:.2f}; {result['ci95_high']:.2f}]"
     )
     return 0

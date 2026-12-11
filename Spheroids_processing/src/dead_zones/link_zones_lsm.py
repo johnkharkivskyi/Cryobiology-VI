@@ -154,7 +154,7 @@ def load_lsm_stack(
         elif arr.shape[-1] <= 4 and arr.shape[1] > 4:
             arr = np.transpose(arr, (0, 3, 1, 2))
     else:
-        raise ValueError(f"{lsm_path.name}: unsupported array shape {arr.shape}")
+        raise ValueError(f"{lsm_path.name}: непідтримувана форма масиву {arr.shape}")
 
     return arr, voxel_size
 
@@ -180,7 +180,7 @@ def load_instanseg_model(weights_path: Union[str, Path],
 
     w_path = Path(weights_path)
     if not w_path.exists():
-        raise FileNotFoundError(f"Model weights not found: {w_path}")
+        raise FileNotFoundError(f"Не знайдено ваги моделі: {w_path}")
 
     ckpt = torch.load(str(w_path), map_location="cpu", weights_only=False)
     sd = ckpt["model_state_dict"] if "model_state_dict" in ckpt else ckpt
@@ -653,7 +653,7 @@ def export_stack_results(out_dir: Union[str, Path],
     written = {s_no for z, s_no in enumerate(slice_numbers) if all_slices or np.any(labels3d[z] > 0)}
     stale = remove_stale_outputs(stack_out, written)
     if stale:
-        print(f"[{stack}] Removed {len(stale)} images of an earlier run (slices without zones now)")
+        print(f"[{stack}] Видалено зображень попереднього запуску (зрізи, де зон тепер немає): {len(stale)}")
 
     # Save a binary mask for every slice so downstream volume analysis can
     # subtract only dead-zone pixels that overlap the spheroid mask.
@@ -735,19 +735,19 @@ def run_pipeline(config_dict: Optional[Dict[str, Any]] = None,
 
     if not lsm_files:
         warnings.warn(
-            f"No .lsm files found in {cfg['lsm_dir']} "
-            f"with filter files={cfg.get('files')}"
+            f"Не знайдено файлів .lsm у {cfg['lsm_dir']} "
+            f"із фільтром files={cfg.get('files')}"
         )
         return []
 
-    print(f"Loading InstanSeg weights from {cfg['weights_path']}...")
+    print(f"Завантаження ваг InstanSeg: {cfg['weights_path']}")
     runner = load_instanseg_model(
         weights_path=cfg["weights_path"],
         in_channels=int(cfg.get("model_in_channels", 3)),
         model_pixel_size=float(cfg.get("model_pixel_size", 1.0)),
     )
 
-    print(f"Processing {len(lsm_files)} .lsm stack(s)...")
+    print(f"Стеків .lsm для обробки: {len(lsm_files)}")
     summary_list: List[Dict[str, Any]] = []
 
     for lsm_path in lsm_files:
@@ -813,11 +813,11 @@ def run_pipeline(config_dict: Optional[Dict[str, Any]] = None,
         summary_list.append(s_row)
 
         print(
-            f"[{stack}] Zones: {s_row['n_deadzones']} | "
-            f"Total dead-zone volume: "
-            f"{s_row[f'total_deadzone_volume_{unit}3']:,.1f} {unit}^3 "
-            f"({s_row['deadzone_percent_of_cell']:.2f}% of cell) | "
-            f"Edges: {graph_res['edges_count']}"
+            f"[{stack}] Тривимірних зон: {s_row['n_deadzones']} | "
+            f"Об'єм мертвих зон: "
+            f"{s_row[f'total_deadzone_volume_{unit}3']:.1f} {'мкм³' if unit == 'um' else 'вокс.'} "
+            f"({s_row['deadzone_percent_of_cell']:.2f}% об'єму сфероїда) | "
+            f"Зв'язків між зрізами: {graph_res['edges_count']}"
         )
 
     # Save global summary.csv
@@ -832,9 +832,9 @@ def run_pipeline(config_dict: Optional[Dict[str, Any]] = None,
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(summary_list)
-        print(f"\nSummary saved: {summary_csv}")
+        print(f"\nЗведення збережено: {summary_csv}")
     else:
-        print("\nNo summary created: no dead zones found in any stack.")
+        print("\nЗведення не створено: у жодному стеку не знайдено мертвих зон.")
 
     return summary_list
 

@@ -19,7 +19,7 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
 
     lsm_files = list(raw_data_dir.glob('*.lsm'))
-    print(f"Found {len(lsm_files)} .lsm files to process.")
+    print(f"Знайдено файлів .lsm для обробки: {len(lsm_files)}")
 
     for lsm_file_path in lsm_files:
         with tifffile.TiffFile(str(lsm_file_path)) as tif:
@@ -108,11 +108,11 @@ def main():
 
                 tifffile.imwrite(str(combined_dir / slice_filename), combined)
 
-            print(f"{lsm_file_path.name}: {Z} slices {H}x{W} px, voxel "
-                  f"{voxel_size_x*1e6:.3f} x {voxel_size_y*1e6:.3f} x {voxel_size_z*1e6:.3f} um -> "
+            print(f"{lsm_file_path.name}: зрізів: {Z}, {H}x{W} пікс., воксель "
+                  f"{voxel_size_x*1e6:.3f} x {voxel_size_y*1e6:.3f} x {voxel_size_z*1e6:.3f} мкм -> "
                   f"{lsm_file_path.stem}_001..{Z:03d}.tif")
 
-    print(f"Outputs: {processed_data_dir} (green/, red/, combined/, voxel_size_<stack>.txt)")
+    print(f"Результати: {processed_data_dir} (green/, red/, combined/, voxel_size_<стек>.txt)")
 
 if __name__ == '__main__':
     main()

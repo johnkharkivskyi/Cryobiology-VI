@@ -13,6 +13,7 @@ import pandas as pd
 
 from src.cell_count.cell_count_math import (
     _estimate_3d_cell_params_with_status,
+    cv_method_uk,
     mean_cell_volume,
     relative_cell_volume_variance,
 )
@@ -25,9 +26,9 @@ def get_mask_properties(
 ) -> tuple[np.ndarray, float]:
     """Close small gaps, fill the segmented outline, and return its pixel area."""
     if mask.ndim != 2:
-        raise ValueError("A spheroid mask must be a two-dimensional image.")
+        raise ValueError("Маска сфероїда має бути двовимірним зображенням.")
     if deadzone_mask is not None and deadzone_mask.shape != mask.shape:
-        raise ValueError("Spheroid and dead-zone masks must have matching dimensions.")
+        raise ValueError("Маски сфероїда й мертвих зон мають бути однакового розміру.")
     if not np.any(mask):
         return mask, 0.0
 
@@ -48,7 +49,7 @@ def get_mask_properties(
 def read_voxel_size(path: Path) -> tuple[float, float, float]:
     """Read x, y, z voxel spacing in micrometers from the prepared metadata."""
     if not path.is_file():
-        raise FileNotFoundError(f"Voxel-size metadata not found: {path}")
+        raise FileNotFoundError(f"Не знайдено файл розмірів вокселя: {path}")
 
     values = [
         float(line.strip())
@@ -56,7 +57,7 @@ def read_voxel_size(path: Path) -> tuple[float, float, float]:
         if line.strip() and not line.lstrip().startswith("#")
     ]
     if len(values) < 3 or any(not np.isfinite(value) or value <= 0 for value in values[:3]):
-        raise ValueError(f"Expected three positive voxel sizes (x, y, z) in {path}")
+        raise ValueError(f"У {path} очікуються три додатні розміри вокселя (x, y, z)")
     return values[0], values[1], values[2]
 
 
@@ -64,9 +65,9 @@ def profile_diameter_statistics(areas_um2: np.ndarray) -> tuple[int, float, floa
     """Return profile count, mean equivalent 2D diameter, and diameter CV."""
     areas = np.asarray(areas_um2, dtype=float)
     if areas.ndim != 1 or len(areas) < 2:
-        raise ValueError("At least two 2D cell-profile areas are required.")
+        raise ValueError("Потрібні площі щонайменше двох 2D-профілів клітин.")
     if not np.isfinite(areas).all() or np.any(areas <= 0):
-        raise ValueError("Cell-profile areas must be finite and positive.")
+        raise ValueError("Площі профілів клітин мають бути скінченними й додатними.")
 
     diameters_2d = 2.0 * np.sqrt(areas / np.pi)
     mean_diameter_2d = float(diameters_2d.mean())
@@ -85,15 +86,15 @@ def integrate_spheroid_volume(
     indices = np.asarray(slice_indices, dtype=float)
     areas = np.asarray(areas_px, dtype=float) * voxel_x_um * voxel_y_um
     if indices.ndim != 1 or areas.ndim != 1 or len(indices) != len(areas):
-        raise ValueError("Slice indices and areas must be one-dimensional and aligned.")
+        raise ValueError("Номери зрізів і площі мають бути одновимірними масивами однакової довжини.")
     if len(indices) < 2:
-        raise ValueError("At least two z-slices are required to estimate volume.")
+        raise ValueError("Для оцінки об'єму потрібні щонайменше два Z-зрізи.")
     if not np.isfinite(indices).all() or not np.isfinite(areas).all() or np.any(areas < 0):
-        raise ValueError("Slice indices and areas must be finite; areas cannot be negative.")
+        raise ValueError("Номери зрізів і площі мають бути скінченними; площі не можуть бути від'ємними.")
     if np.any(np.diff(indices) <= 0):
-        raise ValueError("Slice indices must be strictly increasing.")
+        raise ValueError("Номери зрізів мають строго зростати.")
     if any(not np.isfinite(value) or value <= 0 for value in (voxel_x_um, voxel_y_um, voxel_z_um)):
-        raise ValueError("Voxel sizes must be finite and positive.")
+        raise ValueError("Розміри вокселя мають бути скінченними й додатними.")
 
     z_positions_um = indices * voxel_z_um
     interval_volumes = (
@@ -121,21 +122,21 @@ def abercrombie_correct_profile_count(
     """
     values = (profile_count, z_step_um, mean_diameter_3d_um, optical_thickness_um)
     if any(not np.isfinite(value) for value in values):
-        raise ValueError("Abercrombie parameters must be finite.")
+        raise ValueError("Параметри поправки Аберкромбі мають бути скінченними.")
     if profile_count < 0 or z_step_um <= 0 or mean_diameter_3d_um <= 0 or optical_thickness_um < 0:
-        raise ValueError("Invalid Abercrombie parameters.")
+        raise ValueError("Неприпустимі параметри поправки Аберкромбі.")
     return profile_count * z_step_um / (mean_diameter_3d_um + optical_thickness_um)
 
 
 def load_profile_areas(path: Path) -> np.ndarray:
     if not path.is_file():
         raise FileNotFoundError(
-            f"Cell-profile areas not found: {path}. Run "
-            "`python -m src.cell_count.get_cell_size` first."
+            f"Не знайдено площі профілів клітин: {path}. Спершу запустіть "
+            "`python -m src.cell_count.get_cell_size`."
         )
     frame = pd.read_csv(path)
     if "area_um2" not in frame.columns:
-        raise ValueError(f"{path} must contain an 'area_um2' column.")
+        raise ValueError(f"{path} має містити стовпець 'area_um2'.")
     return pd.to_numeric(frame["area_um2"], errors="coerce").to_numpy(dtype=float)
 
 
@@ -150,20 +151,20 @@ def calculate_stack(
 ) -> tuple[pd.DataFrame, dict[str, float | int | str]]:
     """Calculate geometric volume, expected cell count, and uncertainty."""
     if not np.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
-        raise ValueError("Packing fraction must be in the interval (0, 1].")
+        raise ValueError("Коефіцієнт заповнення має бути в інтервалі (0, 1].")
     if cell_cv_3d is not None and (
         not np.isfinite(cell_cv_3d) or cell_cv_3d < 0
     ):
-        raise ValueError("3D cell-diameter CV must be finite and non-negative.")
+        raise ValueError("CV діаметра 3D-клітин має бути скінченним і невід'ємним.")
 
     mask_files = sorted(masks_dir.glob(f"zst_{dataset_id}_*.tif"))
     if len(mask_files) < 2:
         raise FileNotFoundError(
-            f"At least two mask slices are required for {dataset_id} in {masks_dir}."
+            f"Для стека {dataset_id} у {masks_dir} потрібні маски щонайменше двох зрізів."
         )
     if deadzone_masks_dir is not None and not deadzone_masks_dir.is_dir():
         raise FileNotFoundError(
-            f"Dead-zone masks directory not found: {deadzone_masks_dir}"
+            f"Не знайдено папку масок мертвих зон: {deadzone_masks_dir}"
         )
 
     x_um, y_um, z_um = read_voxel_size(
@@ -193,10 +194,10 @@ def calculate_stack(
         try:
             slice_index = int(mask_file.stem.rsplit("_", 1)[1])
         except ValueError as error:
-            raise ValueError(f"Cannot read z-slice index from {mask_file.name}") from error
+            raise ValueError(f"Не вдалося визначити номер Z-зрізу з назви {mask_file.name}") from error
         mask = cv2.imread(str(mask_file), cv2.IMREAD_GRAYSCALE)
         if mask is None:
-            raise OSError(f"Could not read mask image: {mask_file}")
+            raise OSError(f"Не вдалося прочитати маску: {mask_file}")
         _, gross_area_px = get_mask_properties(mask)
         area_px = gross_area_px
         deadzone_area_px = 0.0
@@ -204,13 +205,13 @@ def calculate_stack(
             deadzone_path = deadzone_masks_dir / mask_file.name
             if not deadzone_path.is_file():
                 raise FileNotFoundError(
-                    f"Dead-zone mask not found for slice {slice_index}: {deadzone_path}"
+                    f"Не знайдено маску мертвих зон для зрізу {slice_index}: {deadzone_path}"
                 )
             deadzone_mask = cv2.imread(
                 str(deadzone_path), cv2.IMREAD_GRAYSCALE
             )
             if deadzone_mask is None:
-                raise OSError(f"Could not read dead-zone mask: {deadzone_path}")
+                raise OSError(f"Не вдалося прочитати маску мертвих зон: {deadzone_path}")
             _, area_px = get_mask_properties(mask, deadzone_mask)
             deadzone_area_px = gross_area_px - area_px
         slice_indices.append(slice_index)
@@ -232,7 +233,7 @@ def calculate_stack(
         np.asarray(slice_indices), np.asarray(areas_px), x_um, y_um, z_um
     )
     if total_volume <= 0:
-        raise ValueError(f"No segmented spheroid volume found for dataset {dataset_id}.")
+        raise ValueError(f"Для стека {dataset_id} не знайдено сегментованого об'єму сфероїда.")
     cell_volume_um3 = mean_cell_volume(mean_diameter_3d, cell_cv_3d)
     cv_cell_volume_squared = relative_cell_volume_variance(cell_cv_3d)
     expected_count = packing_fraction * total_volume / cell_volume_um3
@@ -335,34 +336,34 @@ def main(argv: list[str] | None = None) -> int:
     count_mean = float(result["expected_count"])
     count_sd = float(result["count_sd"])
     summary_lines = [
-        f"Dataset: {args.id}",
-        f"Estimated spheroid volume: {result['spheroid_volume_um3']:.2f} um^3",
-        f"Cell profiles used: {result['profile_count']}",
-        f"Mean 2D profile diameter: {result['mean_diameter_2d_um']:.3f} um",
-        f"Estimated mean 3D cell diameter: {result['mean_diameter_3d_um']:.3f} um",
-        f"Observed 2D profile-diameter CV (descriptive only): {result['cv_diameter']:.5f}",
-        f"3D cell-diameter CV used in model: {result['cell_cv_3d']:.5f}",
-        f"3D cell-diameter CV estimation: {result['cell_cv_estimation_method']}",
-        f"Mean cell volume: {result['cell_volume_um3']:.2f} um^3",
+        f"Стек: {args.id}",
+        f"Об'єм сфероїда: {result['spheroid_volume_um3']:.2f} мкм³",
+        f"Використано профілів клітин: {result['profile_count']}",
+        f"Середній діаметр 2D-профілю: {result['mean_diameter_2d_um']:.3f} мкм",
+        f"Оцінений середній діаметр 3D-клітини: {result['mean_diameter_3d_um']:.3f} мкм",
+        f"CV діаметра 2D-профілів (лише описово): {result['cv_diameter']:.5f}",
+        f"CV діаметра 3D-клітин у моделі: {result['cell_cv_3d']:.5f}",
+        f"Спосіб оцінки CV діаметра 3D-клітин: {cv_method_uk(result['cell_cv_estimation_method'])}",
+        f"Середній об'єм клітини: {result['cell_volume_um3']:.2f} мкм³",
         f"CV_V^2: {result['cv_cell_volume_squared']:.6f}",
-        f"Packing fraction P: {result['packing_fraction']:.3f}",
-        f"Expected cell count E[N]: {count_mean:.2f}",
-        f"Cell-count variance D(N): {result['count_variance']:.2f}",
-        f"Cell-count standard deviation: {count_sd:.2f}",
-        f"Approximate normal 95% interval: [{result['ci95_low']:.2f}, {result['ci95_high']:.2f}]",
-        f"Integer point estimate: {int(round(count_mean))}",
-        "Abercrombie correction: not applied; optical thickness t is unavailable.",
-        "Note: 3D parameters are estimated from 2D profiles with an Abel-projected lognormal model when the sample permits; otherwise the moment-based Wicksell fallback is used.",
+        f"Коефіцієнт заповнення P: {result['packing_fraction']:.3f}",
+        f"Очікувана кількість клітин E[N]: {count_mean:.2f}",
+        f"Дисперсія кількості клітин D(N): {result['count_variance']:.2f}",
+        f"Стандартне відхилення кількості клітин: {count_sd:.2f}",
+        f"Наближений нормальний 95% інтервал: [{result['ci95_low']:.2f}, {result['ci95_high']:.2f}]",
+        f"Точкова оцінка (ціле число): {int(round(count_mean))}",
+        "Поправку Аберкромбі не застосовано: оптична товщина t невідома.",
+        "Примітка: 3D-параметри оцінюються за 2D-профілями логнормальною моделлю з проєкцією Абеля, якщо дозволяє вибірка; інакше — резервним методом моментів Вікселла.",
     ]
     if "deadzone_volume_um3" in result:
         summary_lines.insert(
             2,
-            f"Dead-zone volume subtracted: {result['deadzone_volume_um3']:.2f} um^3",
+            f"Вирахуваний об'єм мертвих зон: {result['deadzone_volume_um3']:.2f} мкм³",
         )
         summary_lines.insert(
             3,
-            "Spheroid volume before dead-zone correction: "
-            f"{result['spheroid_volume_before_deadzone_um3']:.2f} um^3",
+            "Об'єм сфероїда до вирахування мертвих зон: "
+            f"{result['spheroid_volume_before_deadzone_um3']:.2f} мкм³",
         )
     summary_path = args.output / f"{args.id}_summary.txt"
     summary_path.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
@@ -375,8 +376,8 @@ def main(argv: list[str] | None = None) -> int:
         # )
 
     print("\n".join(summary_lines))
-    print(f"Saved slice analysis to: {analysis_path}")
-    print(f"Saved summary to: {summary_path}")
+    print(f"Аналіз за зрізами збережено: {analysis_path}")
+    print(f"Зведення збережено: {summary_path}")
 
     return 0
 

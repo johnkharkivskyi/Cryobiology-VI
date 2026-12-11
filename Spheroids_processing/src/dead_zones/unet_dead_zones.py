@@ -73,14 +73,21 @@ def link_rule_text() -> str:
     return f"overlap ≥ {MIN_OVERLAP_PX} px{frac} with a zone on slice {later} (link_zones_graph)"
 
 
+def link_rule_text_uk() -> str:
+    """The same rule in Ukrainian, for the log."""
+    later = " або ".join(f"z+{d}" for d in range(1, MAX_GAP + 2))
+    frac = f" і ≥ {100 * MIN_OVERLAP_FRAC:g}% меншої зони" if MIN_OVERLAP_FRAC > 0 else ""
+    return f"перекриття ≥ {MIN_OVERLAP_PX} пікс.{frac} із зоною на зрізі {later}"
+
+
 def read_voxel_size(meta_dir: Path, stack_id: str) -> tuple[float, float, float]:
     path = meta_dir / f"voxel_size_zst_{stack_id}.txt"
     if not path.is_file():
-        raise FileNotFoundError(f"Voxel-size metadata not found: {path}")
+        raise FileNotFoundError(f"Не знайдено файл розмірів вокселя: {path}")
     values = [float(line) for line in path.read_text(encoding="utf-8").splitlines()
               if line.strip() and not line.lstrip().startswith("#")]
     if len(values) < 3 or any(not np.isfinite(v) or v <= 0 for v in values[:3]):
-        raise ValueError(f"Expected positive x, y and z voxel sizes in {path}")
+        raise ValueError(f"У {path} очікуються додатні розміри вокселя x, y і z")
     return values[0], values[1], values[2]
 
 
@@ -94,10 +101,10 @@ class StackData:
         self.stems = sorted((p.stem for p in self.green_dir.glob(f"{self.stack}_*.tif")),
                             key=lambda s: int(s.rsplit("_", 1)[1]))
         if not self.stems:
-            raise FileNotFoundError(f"No green slices for stack {stack_id} in {self.green_dir}")
+            raise FileNotFoundError(f"Немає зрізів зеленого каналу стека {stack_id} у {self.green_dir}")
         missing = [s for s in self.stems if not (self.combined_dir / f"{s}.tif").is_file()]
         if missing:
-            raise FileNotFoundError(f"No combined slices in {self.combined_dir} for: {', '.join(missing[:5])}")
+            raise FileNotFoundError(f"У {self.combined_dir} немає композитних зрізів для: {', '.join(missing[:5])}")
         self.vox = read_voxel_size(Path(meta_dir), stack_id)
         self._cache = {}
 
@@ -116,8 +123,8 @@ class StackData:
         if key not in self._cache:
             img = tifffile.imread(folder / f"{stem}.tif")
             if img.ndim != 3 or img.shape[-1] < 3 or img.dtype != np.uint8:
-                raise ValueError(f"Expected an 8-bit RGB slice from file_prep.py: {folder / stem}.tif, "
-                                 f"got {img.dtype} {img.shape}")
+                raise ValueError(f"Очікується 8-бітний RGB-зріз із file_prep.py: {folder / stem}.tif, "
+                                 f"отримано {img.dtype} {img.shape}")
             self._cache[key] = img
         return self._cache[key]
 
@@ -131,7 +138,7 @@ class StackData:
         if name == "composite":
             grey, green = self.channel(stem, "grey"), self.channel(stem, "green")
             return np.stack([grey, np.maximum(green, grey), grey], -1)
-        raise ValueError(f"Unknown channel {name!r}")
+        raise ValueError(f"Невідомий канал {name!r}")
 
     def neighbour(self, stem: str, dz: int) -> str:
         i = self.stems.index(stem)
@@ -177,7 +184,7 @@ def read_spheroid(masks_dir: Path | None, stem: str, shape: tuple[int, int]) -> 
         return None
     mask = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if mask is None or mask.shape != shape:
-        raise ValueError(f"Spheroid mask {path} is unreadable or not {shape[1]} x {shape[0]} px")
+        raise ValueError(f"Маска сфероїда {path} не читається або має розмір не {shape[1]} x {shape[0]} пікс.")
     filled, _ = get_mask_properties(mask)
     return filled > 0
 
@@ -203,10 +210,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if not (args.dz_root / "dzseg" / "infer.py").is_file():
-        raise FileNotFoundError(f"dead_zones_unet code not found in {args.dz_root} (expected dzseg/infer.py); "
-                                "pass --dz_root.")
+        raise FileNotFoundError(f"Не знайдено код dead_zones_unet у {args.dz_root} (очікується dzseg/infer.py); "
+                                "вкажіть --dz_root.")
     if not args.model.is_file():
-        raise FileNotFoundError(f"Model file not found: {args.model}; pass --model.")
+        raise FileNotFoundError(f"Не знайдено файл моделі: {args.model}; вкажіть --model.")
     setting_path = args.setting or args.dz_root / "report" / "deploy_setting_single.json"
     setting = json.loads(Path(setting_path).read_text(encoding="utf-8"))
     setting = setting.get("setting", setting)
@@ -219,11 +226,11 @@ def main(argv: list[str] | None = None) -> int:
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     data = StackData(args.green_dir, args.combined_dir, args.meta_dir, args.id)
     net, cfg = I.load_model(args.model, device)
-    print(f"Stack {args.id}: {len(data.stems)} slices, voxel {data.vox[0]:.3f} x {data.vox[1]:.3f} x "
-          f"{data.vox[2]:.3f} um")
-    print(f"Model: {args.model.name} (U-Net {cfg.get('encoder', '?')}, {'+'.join(cfg['inputs'])} at {cfg['px']} "
-          f"um/px, TTA {args.tta}, {device}); zones: probability >= {setting['thresh']}, "
-          f"area >= {setting.get('min_area')} um^2")
+    print(f"Стек {args.id}, зрізів: {len(data.stems)}, воксель {data.vox[0]:.3f} x {data.vox[1]:.3f} x "
+          f"{data.vox[2]:.3f} мкм")
+    print(f"Модель: {args.model.name} (U-Net {cfg.get('encoder', '?')}, вхід {'+'.join(cfg['inputs'])} при "
+          f"{cfg['px']} мкм/пікс., TTA {args.tta}, {device}); зони: ймовірність ≥ {setting['thresh']}, "
+          f"площа ≥ {setting.get('min_area')} мкм²")
 
     probs = {}
     with torch.no_grad():
@@ -238,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
         d.mkdir(parents=True, exist_ok=True)
     stale = remove_stale_images(out_dir, set() if args.no_images else set(data.stems))
     if stale:
-        print(f"Removed {len(stale)} slice images of an earlier run (slices/)")
+        print(f"Видалено зображень зрізів попереднього запуску (slices/): {len(stale)}")
     zones_csv = out_dir / "zones.csv"
     slice_numbers = [int(s.rsplit("_", 1)[1]) for s in data.stems]
     ids3d = zone_ids_3d([labels[s] for s in data.stems], slice_numbers)
@@ -291,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
                          max_probability=round(float(prob.max()), 3),
                          spheroid_area_um2=round(sph_area, 1) if sph_area is not None else np.nan,
                          zone_pct_of_spheroid=round(100 * area_um2 / sph_area, 2) if sph_area else np.nan))
-    print(f"Zones per slice {slice_numbers[0]:03d}..{slice_numbers[-1]:03d}: {' '.join(str(r['zones']) for r in rows)}")
+    print(f"Зон за зрізами {slice_numbers[0]:03d}..{slice_numbers[-1]:03d}: {' '.join(str(r['zones']) for r in rows)}")
     per_slice = pd.DataFrame(rows)
     csv_path = out_dir / "slices.csv"
     per_slice.to_csv(csv_path, index=False)
@@ -303,12 +310,14 @@ def main(argv: list[str] | None = None) -> int:
     if no_spheroid:
         share = (f"Spheroid masks missing for {len(no_spheroid)} of {len(data.stems)} slices in {args.masks_dir} "
                  "(run get_masks first or pass --masks_dir): the zone share of the spheroid is not computed.")
-        share_short = "share of the spheroid not computed (spheroid masks missing)"
+        share_short = "частку від сфероїда не обчислено (немає масок сфероїда)"
+        share_uk = (f"Немає масок сфероїда для {len(no_spheroid)} із {len(data.stems)} зрізів у {args.masks_dir} "
+                    "(спершу запустіть get_masks або вкажіть --masks_dir): частку зон від сфероїда не обчислено.")
     else:
         sph_total = float(per_slice.spheroid_area_um2.sum())
         share = (f"Dead-zone share of the spheroid (sum of zone areas / sum of spheroid outline areas): masks "
                  f"{100 * area / sph_total:.2f}%, probability sum {100 * soft / sph_total:.2f}%")
-        share_short = f"{100 * soft / sph_total:.2f}% / {100 * area / sph_total:.2f}% of the spheroid"
+        share_short = f"{100 * soft / sph_total:.2f}% / {100 * area / sph_total:.2f}% об'єму сфероїда"
     lines = [
         f"Dataset: {args.id}",
         f"Model: {args.model.name} (dead_zones_unet U-Net, one network), TTA {args.tta}",
@@ -331,16 +340,17 @@ def main(argv: list[str] | None = None) -> int:
         lines.append("WARNING: low-dye stack. It was excluded from the evaluation of the model; check the slice images.")
     summary_path = out_dir / "summary.txt"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Dead zones: {int(per_slice.zones.sum())} on {int((per_slice.zones > 0).sum())} of {len(data.stems)} "
-          f"slices; {n_3d} across slices ({link_rule})")
-    print(f"Dead-zone volume: {soft * data.dz():.1f} um^3 by probability sum (recommended), "
-          f"{area * data.dz():.1f} um^3 by masks; {share_short}")
+    print(f"Мертвих зон: {int(per_slice.zones.sum())} на {int((per_slice.zones > 0).sum())} із {len(data.stems)} "
+          f"зрізів; тривимірних зон: {n_3d} ({link_rule_text_uk()})")
+    print(f"Об'єм мертвих зон: {soft * data.dz():.1f} мкм³ за сумою ймовірностей (рекомендовано), "
+          f"{area * data.dz():.1f} мкм³ за масками; {share_short}")
     if no_spheroid:
-        print(share)
+        print(share_uk)
     if low_dye:
-        print(lines[-1])
-    images = "" if args.no_images else f"slices/ ({len(data.stems)} images, {t_images:.1f} s), "
-    print(f"Outputs: {out_dir} (masks/, labels/, {images}slices.csv, zones.csv, summary.txt)")
+        print("УВАГА: стек зі слабким забарвленням. Його не використовували для оцінювання моделі; "
+              "перевірте зображення зрізів.")
+    images = "" if args.no_images else f"slices/ (зображень: {len(data.stems)}, {t_images:.1f} с), "
+    print(f"Результати: {out_dir} (masks/, labels/, {images}slices.csv, zones.csv, summary.txt)")
     return 0
 
 

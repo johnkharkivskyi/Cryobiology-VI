@@ -28,15 +28,15 @@ def create_nuclei_mesh(nuclei_masks_dir, ID, dx, dy, dz):
     nuclei_files = sorted(nuclei_mask_dir.glob(f"zst_{ID}_*_nuclei_mask.tif"))
     
     if not nuclei_files:
-        print("Warning: No nuclei mask files found for 3D reconstruction.")
+        print("УВАГА: не знайдено масок ядер для 3D-реконструкції.")
         return None
 
-    print(f"Loading {len(nuclei_files)} nuclei slices...")
+    print(f"Завантаження зрізів ядер: {len(nuclei_files)}")
     nuclei_slices = []
     for f in nuclei_files:
         img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
         if img is None:
-            raise OSError(f"Could not read nuclei mask image: {f}")
+            raise OSError(f"Не вдалося прочитати маску ядер: {f}")
         # Threshold
         binary = (img > 127).astype(np.uint8)
         nuclei_slices.append(binary)
@@ -51,7 +51,7 @@ def create_nuclei_mesh(nuclei_masks_dir, ID, dx, dy, dz):
     # find bounding box for nuclei
     non_zeros = np.argwhere(nuclei_volume_xyz > 0)
     if non_zeros.size == 0:
-        print("Nuclei volume is empty (no masks found).")
+        print("Об'єм ядер порожній (масок не знайдено).")
         return None
 
     (nx_min, ny_min, nz_min) = non_zeros.min(axis=0)
@@ -62,9 +62,9 @@ def create_nuclei_mesh(nuclei_masks_dir, ID, dx, dy, dz):
     pad_size = 5 
     nuclei_padded = np.pad(nuclei_cropped, pad_size, mode='constant', constant_values=0)
     
-    print(f"Processing Nuclei Volume Shape: {nuclei_padded.shape}")
+    print(f"Розмір об'єму ядер: {nuclei_padded.shape}")
     
-    print("Calculating Nuclei SDF...")
+    print("Обчислення SDF ядер...")
     dist_inside = distance_transform_edt(nuclei_padded, sampling=(dx, dy, dz))
     dist_outside = distance_transform_edt(1 - nuclei_padded, sampling=(dx, dy, dz))
     nuclei_sdf = dist_inside - dist_outside
@@ -114,32 +114,32 @@ def main():
             lines = f.readlines()
         voxel_size = [float(x.strip()) for x in lines if not x.startswith("#")]
         if len(voxel_size) != 3 or any(not np.isfinite(v) or v <= 0 for v in voxel_size):
-            raise ValueError(f"Expected three positive voxel sizes in {args.dir}")
+            raise ValueError(f"У {args.dir} очікуються три додатні розміри вокселя")
         dx, dy, dz = voxel_size
-        print(f"Voxel size: X={dx}, Y={dy}, Z={dz}")
+        print(f"Розмір вокселя: X={dx}, Y={dy}, Z={dz}")
     except FileNotFoundError:
-        print("Warning: Voxel size file not found. Defaulting to 1.0")
+        print("УВАГА: не знайдено файл розмірів вокселя; використовується 1.0")
         dx, dy, dz = 1.0, 1.0, 1.0
 
     mask_dir = Path(args.masks_dir)
     mask_files = sorted(mask_dir.glob(f"zst_{args.id}_*.tif"))
 
     if not mask_files:
-        raise FileNotFoundError(f"No mask images found in {mask_dir}")
+        raise FileNotFoundError(f"У {mask_dir} не знайдено масок")
 
-    print(f"Loading {len(mask_files)} Spheroid slices...")
+    print(f"Завантаження зрізів сфероїда: {len(mask_files)}")
 
     all_slices = []
     for f in mask_files:
         img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
         if img is None:
-            raise OSError(f"Could not read mask image: {f}")
+            raise OSError(f"Не вдалося прочитати маску: {f}")
         
         binary = (img > 127).astype(np.uint8)
         all_slices.append(binary)
 
     if not any(np.any(slice_mask) for slice_mask in all_slices):
-        raise ValueError(f"No non-empty spheroid mask slices found for stack {args.id}.")
+        raise ValueError(f"Для стека {args.id} не знайдено непорожніх масок сфероїда.")
 
     # symmetrical reconstruction
     diameters = [get_diameter(s) for s in all_slices]
@@ -157,7 +157,7 @@ def main():
 
     non_zeros = np.argwhere(volume_xyz > 0)
     if non_zeros.size == 0:
-        raise ValueError("Volume is empty!")
+        raise ValueError("Об'єм порожній.")
 
     (x_min, y_min, z_min) = non_zeros.min(axis=0)
     (x_max, y_max, z_max) = non_zeros.max(axis=0) + 1
@@ -212,7 +212,7 @@ def main():
     plotter.add_axes()
     plotter.show_grid()
     plotter.camera_position = "iso"
-    print("Rendering...")
+    print("Візуалізація...")
     plotter.show()
 
 if __name__ == '__main__':

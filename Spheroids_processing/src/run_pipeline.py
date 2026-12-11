@@ -32,22 +32,42 @@ STACK_FILE_PATTERN = re.compile(r"zst_(\d{3})\.lsm$", re.IGNORECASE)
 # A Python warning as printed to stderr: "<file>:<line>: <Category>Warning: <message>", then the source line.
 WARNING_PATTERN = re.compile(r"^(?P<file>.+?):\d+: (?P<category>\w*Warning): (?P<message>.*)$")
 
-# Lines of the stage outputs shown in the console after "[OK]"; the log keeps the whole output.
+# Ukrainian text of the library warnings seen in this pipeline; any other warning is quoted as the library wrote it.
+KNOWN_WARNINGS_UK = (
+    (re.compile(r"`torch\.jit\.\w+` is deprecated"), "функція torch.jit застаріла"),
+    (re.compile(r"CUDA is not available"), "CUDA недоступна, autocast вимкнено: обчислення на CPU"),
+    (re.compile(r"Sparse CSR tensor support is in beta"), "підтримка розріджених CSR-тензорів у бета-версії"),
+    (re.compile(r"urllib3 .* doesn't match a supported version"),
+     "версії urllib3 / chardet / charset_normalizer не збігаються з підтримуваними requests"),
+)
+
+# The lines Python writes around a traceback, in Ukrainian; the exception type stays as the name of a class.
+TRACEBACK_LINES_UK = (
+    (re.compile(r"^Traceback \(most recent call last\):$"), "Трасування помилки (останній виклик — унизу):"),
+    (re.compile(r'^(\s*)File "(.+)", line (\d+), in (.+)$'), r'\1Файл "\2", рядок \3, у \4'),
+    (re.compile(r"^During handling of the above exception, another exception occurred:$"),
+     "Під час обробки цієї помилки сталася інша:"),
+    (re.compile(r"^The above exception was the direct cause of the following exception:$"),
+     "Ця помилка безпосередньо спричинила таку:"),
+)
+
+# Lines of the stage outputs shown in the console after "[ГОТОВО]"; the log keeps the whole output.
 KEY_LINE_PATTERNS = tuple(re.compile(pattern) for pattern in (
-    r"^zst_\d{3}\.lsm: \d+ slices",                    # file_prep
-    r"^Global median threshold",                        # get_masks
-    r"^Processing complete\. Total objects detected",   # get_cell_size
-    r"^Calculated Unit Cell Area",                      # get_cell_size
-    r"^Dead zones: ",                                   # unet_dead_zones
-    r"^Dead-zone volume: ",                             # unet_dead_zones
-    r"^\[zst_\d{3}\] Zones: ",                          # link_zones_lsm (InstanSeg)
-    r"^Estimated spheroid volume",                      # count_cells
-    r"^Dead-zone volume subtracted",                    # count_cells
-    r"^Expected cell count E\[N\]",                     # count_cells
-    r"^Red-labelled nuclei: ",                          # count_red
-    r"^Mean equivalent-circle diameter",                # summarize_cells
-    r"^Monte Carlo N: ",                                # mc_cells
-    r"^WARNING",                                        # a stage's own warning, e.g. a low-dye stack
+    r"^zst_\d{3}\.lsm: зрізів",                         # file_prep
+    r"^Глобальний поріг",                               # get_masks
+    r"^Виявлено профілів клітин",                        # get_cell_size
+    r"^Розрахункова площа клітини",                      # get_cell_size
+    r"^Мертвих зон: ",                                   # unet_dead_zones
+    r"^Об'єм мертвих зон: ",                             # unet_dead_zones
+    r"^\[zst_\d{3}\] Тривимірних зон: ",                 # link_zones_lsm (InstanSeg)
+    r"^Об'єм сфероїда: ",                                # count_cells
+    r"^Вирахуваний об'єм мертвих зон",                   # count_cells
+    r"^Очікувана кількість клітин E\[N\]",               # count_cells
+    r"^Ядер із червоним маркером: ",                     # count_red
+    r"^Середній діаметр еквівалентного кола",            # summarize_cells
+    r"^Монте-Карло N: ",                                 # mc_cells
+    r"^УВАГА",                                           # a stage's own warning, e.g. a low-dye stack
+    r"^попередження .*CUDA недоступна",                  # the stage runs on the CPU
 ))
 
 
@@ -66,9 +86,24 @@ def warning_source(file_name):
     return file_name
 
 
+def warning_text(message):
+    """A library warning in Ukrainian if it is a known one, else quoted as the library wrote it."""
+    for pattern, text in KNOWN_WARNINGS_UK:
+        if pattern.search(message):
+            return text
+    return f"«{message}»"
+
+
+def traceback_line(line):
+    for pattern, text in TRACEBACK_LINES_UK:
+        if pattern.match(line):
+            return pattern.sub(text, line)
+    return line
+
+
 def clean_output(text):
-    """Stage output for the log: project paths relative, every Python warning on one line with the number of
-    repeats, no leading, trailing or repeated blank lines."""
+    """Stage output for the log: project paths relative, every Python warning on one line in Ukrainian with the
+    number of repeats, traceback lines in Ukrainian, no leading, trailing or repeated blank lines."""
     lines = short_paths(text).splitlines()
     items, repeats = [], {}
     i = 0
@@ -77,18 +112,18 @@ def clean_output(text):
         if match:
             if i + 1 < len(lines) and lines[i + 1].startswith((" ", "\t")):
                 i += 1  # the source line Python prints under a warning
-            key = (f"warning ({warning_source(match['file'])}): {match['category']}: "
-                   f"{match['message'].strip()}")
+            key = (f"попередження ({warning_source(match['file'])}, {match['category']}): "
+                   f"{warning_text(match['message'].strip())}")
             if key not in repeats:
                 items.append(key)
                 repeats[key] = 0
             repeats[key] += 1
         elif lines[i].strip() or (items and items[-1] != ""):
-            items.append(lines[i].rstrip())
+            items.append(traceback_line(lines[i].rstrip()))
         i += 1
     while items and items[-1] == "":
         items.pop()
-    return "\n".join(f"{item} (x{repeats[item]})" if repeats.get(item, 0) > 1 else item for item in items)
+    return "\n".join(f"{item} (×{repeats[item]})" if repeats.get(item, 0) > 1 else item for item in items)
 
 
 def key_lines(output):
@@ -133,7 +168,7 @@ def start_log(log_path, title, details):
     """Start a log anew: one run per file, so the log always describes the current results."""
     version = code_version()
     header = [f"{title} | {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" | код: {version}" if version else "")]
-    header += [*details, f"Python: {sys.executable}"]
+    header += [*details, f"Інтерпретатор: {sys.executable}"]
     log_path.write_text("\n".join(header) + "\n", encoding="utf-8")
 
 
@@ -141,19 +176,19 @@ def stack_summary(outputs):
     """One line with the main results of a stack, from the outputs of its stages."""
     text = "\n".join(outputs)
     parts = []
-    cells = re.search(r"^Integer point estimate: (\d+)", text, re.M)
+    cells = re.search(r"^Точкова оцінка \(ціле число\): (\d+)", text, re.M)
     if cells:
         parts.append(f"клітин ≈ {cells[1]}")
-    mc = re.search(r"^Monte Carlo N: mean=([\d.]+).*95%=\[([\d.]+); ([\d.]+)\]", text, re.M)
+    mc = re.search(r"^Монте-Карло N: середнє=([\d.]+).*95%=\[([\d.]+); ([\d.]+)\]", text, re.M)
     if mc:
         parts.append(f"Монте-Карло {float(mc[1]):.0f} (95%: {float(mc[2]):.0f}–{float(mc[3]):.0f})")
-    zones = re.search(r"^Dead zones: (\d+) on (\d+) of \d+ slices; (\d+) across", text, re.M)
-    zones_instanseg = re.search(r"^\[zst_\d{3}\] Zones: (\d+) \| Total dead-zone volume: ([\d,.]+) um\^3", text, re.M)
+    zones = re.search(r"^Мертвих зон: (\d+) на (\d+) із \d+ зрізів; тривимірних зон: (\d+)", text, re.M)
+    zones_instanseg = re.search(r"^\[zst_\d{3}\] Тривимірних зон: (\d+) \| Об'єм мертвих зон: ([\d.]+) мкм³", text, re.M)
     if zones:
         parts.append(f"мертві зони: {zones[1]} на {zones[2]} зрізах, {zones[3]} тривимірних")
     elif zones_instanseg:
         parts.append(f"мертві зони (InstanSeg): {zones_instanseg[1]} тривимірних, {zones_instanseg[2]} мкм³")
-    red = re.search(r"^Red-labelled nuclei: (\d+)", text, re.M)
+    red = re.search(r"^Ядер із червоним маркером: (\d+)", text, re.M)
     if red:
         parts.append(f"червоних ядер {red[1]}")
     return "; ".join(parts)
@@ -212,7 +247,7 @@ def run_step(label, command, log_path):
     )
     elapsed = format_seconds(time.perf_counter() - started)
     output = clean_output(result.stdout or "")
-    status = "OK" if result.returncode == 0 else f"ПОМИЛКА, код {result.returncode}"
+    status = "готово" if result.returncode == 0 else f"ПОМИЛКА, код {result.returncode}"
     with log_path.open("a", encoding="utf-8") as log_file:
         log_file.write(f"\n=== {label}: {status}, {elapsed} ===\n")
         log_file.write(f"$ {command_text(command)}\n")
@@ -220,7 +255,7 @@ def run_step(label, command, log_path):
             log_file.write(output + "\n")
 
     if result.returncode == 0:
-        print(f"[OK] {label} ({elapsed})")
+        print(f"[ГОТОВО] {label} ({elapsed})")
         for line in key_lines(output):
             console(f"     {line}")
         return True, output

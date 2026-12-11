@@ -34,7 +34,7 @@ class NucleiCounter:
         self, image: np.ndarray, aoi_mask: np.ndarray
     ) -> tuple[int, np.ndarray]:
         if image.ndim != 2 or aoi_mask.ndim != 2 or image.shape != aoi_mask.shape:
-            raise ValueError("Red image and matching AOI mask must be aligned 2D arrays.")
+            raise ValueError("Червоне зображення й відповідна маска AOI мають бути вирівняними 2D-масивами.")
 
         binary = self.preprocess(image)
         binary = cv2.bitwise_and(binary, binary, mask=aoi_mask)
@@ -53,10 +53,10 @@ class NucleiCounter:
 def load_aoi_mask(mask_path: Path, image_shape: tuple[int, int]) -> np.ndarray:
     mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
     if mask is None:
-        raise FileNotFoundError(f"Matching spheroid mask not found or unreadable: {mask_path}")
+        raise FileNotFoundError(f"Маску сфероїда не знайдено або не вдалося прочитати: {mask_path}")
     if mask.shape != image_shape:
         raise ValueError(
-            f"Mask/image shape mismatch for {mask_path.name}: "
+            f"Розміри маски й зображення не збігаються для {mask_path.name}: "
             f"{mask.shape} != {image_shape}"
         )
     return cv2.threshold(mask, 1, 255, cv2.THRESH_BINARY)[1]
@@ -71,7 +71,7 @@ def process_slice(
 ) -> tuple[int, np.ndarray]:
     red_image = cv2.imread(str(red_image_path), cv2.IMREAD_GRAYSCALE)
     if red_image is None:
-        raise OSError(f"Could not read red-channel image: {red_image_path}")
+        raise OSError(f"Не вдалося прочитати зображення червоного каналу: {red_image_path}")
 
     mask_path = masks_dir / f"{red_image_path.stem}.tif"
     aoi_mask = load_aoi_mask(mask_path, red_image.shape)
@@ -98,12 +98,12 @@ def process_slice(
     output_dir.mkdir(parents=True, exist_ok=True)
     nuclei_masks_dir.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(output_dir / f"red_nuclei_{red_image_path.name}"), overlay):
-        raise OSError(f"Could not write red overlay for {red_image_path.name}")
+        raise OSError(f"Не вдалося записати накладання червоного каналу для {red_image_path.name}")
     if not cv2.imwrite(
         str(nuclei_masks_dir / f"{red_image_path.stem}_nuclei_mask.tif"),
         nuclei_mask,
     ):
-        raise OSError(f"Could not write nuclei mask for {red_image_path.name}")
+        raise OSError(f"Не вдалося записати маску ядер для {red_image_path.name}")
     return count, overlay
 
 
@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     image_paths = sorted(args.red_dir.glob(f"zst_{args.id}_*.tif"))
     if not image_paths:
         raise FileNotFoundError(
-            f"No red-channel slices found for stack {args.id} in {args.red_dir}."
+            f"Не знайдено зрізів червоного каналу стека {args.id} у {args.red_dir}."
         )
 
     overlay_dir = args.out_dir / "red_nuclei_overlay"
@@ -137,9 +137,9 @@ def main(argv: list[str] | None = None) -> int:
     summary_path = overlay_dir / f"nuclei_count_summary_{args.id}.csv"
     summary.to_csv(summary_path, index=False)
     counts = [count for _, count in results]
-    print(f"Red-labelled nuclei: {sum(counts)} on {sum(c > 0 for c in counts)} of {len(counts)} slices")
-    print(f"Per slice {image_paths[0].stem[-3:]}..{image_paths[-1].stem[-3:]}: {' '.join(map(str, counts))}")
-    print(f"Outputs: {summary_path}; overlays in {overlay_dir}; 2D nuclei masks in {nuclei_masks_dir}")
+    print(f"Ядер із червоним маркером: {sum(counts)} на {sum(c > 0 for c in counts)} із {len(counts)} зрізів")
+    print(f"За зрізами {image_paths[0].stem[-3:]}..{image_paths[-1].stem[-3:]}: {' '.join(map(str, counts))}")
+    print(f"Результати: {summary_path}; накладання — {overlay_dir}; 2D-маски ядер — {nuclei_masks_dir}")
     return 0
 
 
