@@ -120,7 +120,7 @@ python -m src.dead_zones.unet_dead_zones --id 001
 python -m src.dead_zones.link_zones_lsm --files zst_001 --lsm data/raw_data --out data/results/deadzones
 ```
 
-Для неї потрібні ваги `data/models_only_dead_zones_v10/final_base_v1/model_weights_best.pth`; інший шлях можна передати через `--weights`. Маски зберігаються в тій самій папці `data/results/deadzones/zst_001/masks/`, зображення зрізів із зонами — в `overlays/`, усі такі зрізи разом — у `montage.png`. Старі `overlays/slice_*.png` і `montage.png` перед записом видаляються, бо зображення пишуться лише для зрізів, де знайдено зони.
+Для неї потрібні ваги `data/models_only_dead_zones_v10/final_base_v1/model_weights_best.pth`; інший шлях можна передати через `--weights`. Маски зберігаються в тій самій папці `data/results/deadzones/zst_001/masks/`, зображення зрізів із зонами — в `overlays/`, усі такі зрізи разом — у `montage.png`. Перед записом етап видаляє з папки файли попереднього запуску, які він не перезаписує: старі `overlays/slice_*.png` і `montage.png` (зображення пишуться лише для зрізів, де знайдено зони), а також результати U-Net — `slices/`, `labels/`, `slices.csv`, `summary.txt`, бо після InstanSeg вони не відповідали б `masks/` і `zones.csv`.
 
 ### 5. Об'єм та оцінка кількості клітин
 

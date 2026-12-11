@@ -60,6 +60,10 @@ class StaleImageTests(unittest.TestCase):
             stack_out = Path(tmp) / "zst_001"
             touch(stack_out / "overlays" / "slice_001.png")   # an earlier run found a zone on slice 1
             touch(stack_out / "overlays" / ".gitkeep")
+            unet = [stack_out / "slices" / "zst_001_001.jpg", stack_out / "labels" / "zst_001_001.tif",
+                    stack_out / "slices.csv", stack_out / "summary.txt"]
+            for p in unet:                                     # outputs of an earlier U-Net run
+                touch(p)
 
             L.export_stack_results(tmp, "zst_001", lsm, [1, 2], labels3d, [], stats)
 
@@ -67,6 +71,11 @@ class StaleImageTests(unittest.TestCase):
             self.assertTrue((stack_out / "overlays" / "slice_002.png").exists())
             self.assertTrue((stack_out / "overlays" / ".gitkeep").exists())
             self.assertTrue((stack_out / "montage.png").exists())
+            self.assertTrue(all(not p.exists() for p in unet))
+            self.assertFalse((stack_out / "slices").exists())
+            self.assertFalse((stack_out / "labels").exists())
+            self.assertTrue((stack_out / "masks" / "zst_001_001.tif").exists())
+            self.assertTrue((stack_out / "zones.csv").exists())
 
             L.export_stack_results(tmp, "zst_001", lsm, [1, 2], np.zeros_like(labels3d), [], stats)
 
