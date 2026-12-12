@@ -1,6 +1,8 @@
 """Monte Carlo cell-count distribution for the volumetric spheroid model.
 
-The measured spheroid volume is held fixed. Cell-profile areas are bootstrapped
+The measured spheroid volume is held fixed; with --volumes the whole-spheroid
+volume (ellipsoid fit by count_cells.py) gets a second run with the same bootstrap
+samples. Cell-profile areas are bootstrapped
 to propagate finite-sample uncertainty through a monodisperse Wicksell
 approximation. The 3D cell-diameter CV is supplied independently; the observed
 2D profile CV is not treated as an estimate of it.
@@ -134,6 +136,27 @@ def read_spheroid_volume(analysis_path: Path) -> float:
     return volume_um3
 
 
+def read_whole_volume(volumes_path: Path) -> float | None:
+    """Whole-spheroid volume (ellipsoid fit) from count_cells.py, or None if it was not estimated."""
+    if not volumes_path.is_file():
+        raise FileNotFoundError(f"Не знайдено об'єми сфероїда: {volumes_path}")
+    volumes = pd.read_csv(volumes_path)
+    if "whole_volume_um3" not in volumes.columns or volumes.empty:
+        return None
+    volume_um3 = float(pd.to_numeric(volumes["whole_volume_um3"], errors="coerce").iloc[0])
+    return volume_um3 if np.isfinite(volume_um3) and volume_um3 > 0 else None
+
+
+def monte_carlo_line(label: str, result: dict[str, float | str]) -> str:
+    return (
+        f"Монте-Карло N ({label}): "
+        f"середнє={result['simulated_mean']:.2f}, "
+        f"sd={result['simulated_sd']:.2f}, "
+        f"медіана={result['median']:.2f}, "
+        f"95%=[{result['ci95_low']:.2f}; {result['ci95_high']:.2f}]"
+    )
+
+
 def read_profile_areas(areas_path: Path) -> np.ndarray:
     if not areas_path.is_file():
         raise FileNotFoundError(f"Не знайдено площі профілів клітин: {areas_path}")
@@ -163,11 +186,17 @@ def main(argv: list[str] | None = None) -> int:
             "Optional override for the automatically estimated 3D cell-diameter CV."
         ),
     )
+    parser.add_argument(
+        "--volumes",
+        type=Path,
+        help="Spheroid volumes from count_cells.py (<id>_volume.csv); adds the whole-spheroid estimate.",
+    )
     parser.add_argument("--B", type=int, default=20_000, help="Monte Carlo draws.")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
 
     volume_um3 = read_spheroid_volume(args.analysis)
+    whole_volume_um3 = read_whole_volume(args.volumes) if args.volumes else None
     profile_areas_um2 = read_profile_areas(args.areas)
     result = simulate_cell_counts(
         volume_um3,
@@ -178,7 +207,9 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
     )
 
-    print(f"Об'єм сфероїда (фіксований): {volume_um3:.2f} мкм³")
+    print(f"Об'єм видимої частини сфероїда (фіксований): {volume_um3:.2f} мкм³")
+    if whole_volume_um3 is not None:
+        print(f"Об'єм усього сфероїда (еліпсоїд, фіксований): {whole_volume_um3:.2f} мкм³")
     print(f"Профілів клітин для бутстрепу: {len(profile_areas_um2)}")
     print(f"Коефіцієнт заповнення P: {args.packing:.3f}")
     print(f"CV діаметра 3D-клітин: {result['cell_cv_3d']:.5f}")
@@ -196,13 +227,18 @@ def main(argv: list[str] | None = None) -> int:
         "SD через невизначеність E[N] (бутстреп): "
         f"{result['parameter_uncertainty_sd']:.2f}"
     )
-    print(
-        "Монте-Карло N: "
-        f"середнє={result['simulated_mean']:.2f}, "
-        f"sd={result['simulated_sd']:.2f}, "
-        f"медіана={result['median']:.2f}, "
-        f"95%=[{result['ci95_low']:.2f}; {result['ci95_high']:.2f}]"
-    )
+    print(monte_carlo_line("видима частина", result))
+    if whole_volume_um3 is not None:
+        # Same seed: the same bootstrap samples, only the fixed volume differs.
+        whole = simulate_cell_counts(
+            whole_volume_um3,
+            profile_areas_um2,
+            packing_fraction=args.packing,
+            cell_cv_3d=args.cell_cv_3d,
+            iterations=args.B,
+            seed=args.seed,
+        )
+        print(monte_carlo_line("весь сфероїд", whole))
     return 0
 
 

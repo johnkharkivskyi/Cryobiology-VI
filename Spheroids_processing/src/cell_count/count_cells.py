@@ -1,7 +1,10 @@
 """Estimate spheroid cell count from segmented volume and cell-profile sizes.
 
 The primary estimate follows the volumetric model in the theory document:
-E[N] = P * V_spheroid / E[V_cell]. The Abercrombie correction is provided
+E[N] = P * V_spheroid / E[V_cell]. It is given twice: for the visible part
+(the measured slices integrated with trapezoids) and for the whole spheroid
+(an ellipsoid fitted to the slices between the near pole and the largest
+section, see fit_ellipsoid_volume). The Abercrombie correction is provided
 for comparison but is not applied until optical section thickness is known.
 """
 import argparse
@@ -108,6 +111,81 @@ def integrate_spheroid_volume(
     return float(interval_volumes.sum()), per_slice_volume
 
 
+# Slices whose area is below this share of the largest section count as empty (mask noise near the pole).
+ELLIPSOID_EMPTY_FRACTION = 0.02
+# Non-empty slices needed between the near pole and the equator to fit the polar semi-axis.
+ELLIPSOID_MIN_FIT_SLICES = 2
+
+
+def fit_ellipsoid_volume(
+    slice_indices: np.ndarray,
+    areas_um2: np.ndarray,
+    voxel_z_um: float,
+) -> dict[str, float | int | str]:
+    """Fit an ellipsoid to the cross-section areas from the near pole to the largest section.
+
+    Slice 1 is the one nearest the objective. Deeper slices lose signal, and past the
+    largest section the area falls much faster than the shape allows, so only the
+    slices from the first non-empty one to the largest are used. The largest section is
+    taken as the equator, with area A_eq = pi*a*b. At distance d from the equator an
+    ellipsoid has the section area A_eq*(1 - d^2/c^2), so the polar semi-axis c is the
+    least-squares fit of 1 - A/A_eq = d^2/c^2 through the origin. The volume is
+    4/3*pi*a*b*c = 4/3*A_eq*c: the hidden part is restored as a mirror image of the
+    visible one. If the equator lies deeper than the signal reaches, the volume is
+    underestimated.
+
+    Returns a dict with "status" "ok" and the fit, or "failed" and a Ukrainian "reason".
+    """
+    indices = np.asarray(slice_indices, dtype=float)
+    areas = np.asarray(areas_um2, dtype=float)
+    if indices.ndim != 1 or areas.ndim != 1 or len(indices) != len(areas):
+        raise ValueError("Номери зрізів і площі мають бути одновимірними масивами однакової довжини.")
+    if not np.isfinite(voxel_z_um) or voxel_z_um <= 0:
+        raise ValueError("Крок між зрізами має бути скінченним і додатним.")
+    if not np.isfinite(indices).all() or not np.isfinite(areas).all() or np.any(areas < 0):
+        raise ValueError("Номери зрізів і площі мають бути скінченними; площі не можуть бути від'ємними.")
+
+    equator = int(np.argmax(areas)) if len(areas) else 0
+    if len(areas) == 0 or areas[equator] <= 0:
+        return {"status": "failed", "reason": "на зрізах немає маски сфероїда"}
+    equator_area = float(areas[equator])
+    non_empty = np.nonzero(areas > ELLIPSOID_EMPTY_FRACTION * equator_area)[0]
+    fit = np.arange(non_empty[0], equator)
+    if len(fit) < ELLIPSOID_MIN_FIT_SLICES:
+        return {
+            "status": "failed",
+            "reason": (
+                f"найбільший переріз (зріз {int(indices[equator])}) лежить надто близько до першого "
+                f"непорожнього зрізу: для підгонки потрібно щонайменше {ELLIPSOID_MIN_FIT_SLICES} зрізи перед ним"
+            ),
+        }
+
+    z_um = indices * voxel_z_um
+    distance_squared = (z_um[fit] - z_um[equator]) ** 2
+    relative_deficit = 1.0 - areas[fit] / equator_area
+    inverse_c_squared = float(
+        (distance_squared * relative_deficit).sum() / (distance_squared ** 2).sum()
+    )
+    if inverse_c_squared <= 0:
+        return {
+            "status": "failed",
+            "reason": "площа перерізу не зменшується до полюса, полярну піввісь оцінити неможливо",
+        }
+    polar_semi_axis = 1.0 / np.sqrt(inverse_c_squared)
+    equatorial_radius = float(np.sqrt(equator_area / np.pi))
+    residuals = relative_deficit - inverse_c_squared * distance_squared
+    return {
+        "status": "ok",
+        "volume_um3": 4.0 / 3.0 * equator_area * polar_semi_axis,
+        "equator_slice": int(indices[equator]),
+        "equator_area_um2": equator_area,
+        "equatorial_radius_um": equatorial_radius,
+        "polar_semi_axis_um": float(polar_semi_axis),
+        "fit_slices": int(len(fit) + 1),
+        "fit_rms": float(np.sqrt(np.mean(residuals ** 2))),
+    }
+
+
 def abercrombie_correct_profile_count(
     profile_count: float,
     z_step_um: float,
@@ -149,7 +227,11 @@ def calculate_stack(
     cell_cv_3d: float | None = None,
     deadzone_masks_dir: Path | None = None,
 ) -> tuple[pd.DataFrame, dict[str, float | int | str]]:
-    """Calculate geometric volume, expected cell count, and uncertainty."""
+    """Calculate geometric volume, expected cell count, and uncertainty.
+
+    "spheroid_volume_um3" and "expected_count" refer to the visible part; the
+    "whole_*" keys, present when the ellipsoid fit succeeds, to the whole spheroid.
+    """
     if not np.isfinite(packing_fraction) or not 0 < packing_fraction <= 1:
         raise ValueError("Коефіцієнт заповнення має бути в інтервалі (0, 1].")
     if cell_cv_3d is not None and (
@@ -279,10 +361,106 @@ def calculate_stack(
         "ci95_high": expected_count + 1.96 * count_sd,
         "z_step_um": z_um,
     }
+    deadzone_volume = 0.0
+    visible_gross_volume = total_volume
     if deadzone_masks_dir is not None:
         summary["spheroid_volume_before_deadzone_um3"] = volume_before_correction
         summary["deadzone_volume_um3"] = volume_before_correction - total_volume
+        deadzone_volume = volume_before_correction - total_volume
+        visible_gross_volume = volume_before_correction
+
+    # Whole spheroid: an ellipsoid fitted to the outline before the dead zones are removed.
+    # Only the visible dead zones are subtracted; those in the hidden part are unknown.
+    ellipsoid = fit_ellipsoid_volume(
+        np.asarray(slice_indices),
+        np.asarray(gross_areas_px) * pixel_area_um2,
+        z_um,
+    )
+    summary["ellipsoid_status"] = ellipsoid["status"]
+    if ellipsoid["status"] == "ok":
+        for key in (
+            "equator_slice", "equatorial_radius_um", "polar_semi_axis_um", "fit_slices", "fit_rms",
+        ):
+            summary[f"ellipsoid_{key}"] = ellipsoid[key]
+        ellipsoid_volume = float(ellipsoid["volume_um3"])
+        summary["ellipsoid_volume_um3"] = ellipsoid_volume
+        # A visible part larger than the fitted ellipsoid means the deeper slices still show
+        # the spheroid: then the whole spheroid is taken as visible.
+        whole_gross_volume = max(ellipsoid_volume, visible_gross_volume)
+        summary["whole_volume_source"] = (
+            "ellipsoid" if ellipsoid_volume >= visible_gross_volume else "visible"
+        )
+        summary["visible_fraction"] = visible_gross_volume / whole_gross_volume
+        whole_volume = whole_gross_volume - deadzone_volume
+        whole_count = packing_fraction * whole_volume / cell_volume_um3
+        whole_sd = float(np.sqrt(whole_count * cv_cell_volume_squared))
+        summary.update({
+            "whole_volume_um3": whole_volume,
+            "whole_expected_count": whole_count,
+            "whole_count_sd": whole_sd,
+            "whole_ci95_low": max(0.0, whole_count - 1.96 * whole_sd),
+            "whole_ci95_high": whole_count + 1.96 * whole_sd,
+        })
+    else:
+        summary["ellipsoid_reason"] = ellipsoid["reason"]
     return analysis, summary
+
+
+def volume_table(summary: dict[str, float | int | str]) -> pd.DataFrame:
+    """One-row table of the spheroid volumes, read by mc_cells.py."""
+    columns = {  # column: summary key
+        "visible_volume_um3": "spheroid_volume_um3",
+        "visible_volume_before_deadzone_um3": "spheroid_volume_before_deadzone_um3",
+        "deadzone_volume_um3": "deadzone_volume_um3",
+        "ellipsoid_status": "ellipsoid_status",
+        "ellipsoid_volume_um3": "ellipsoid_volume_um3",
+        "whole_volume_source": "whole_volume_source",
+        "whole_volume_um3": "whole_volume_um3",
+        "visible_fraction": "visible_fraction",
+        "ellipsoid_equator_slice": "ellipsoid_equator_slice",
+        "ellipsoid_equatorial_radius_um": "ellipsoid_equatorial_radius_um",
+        "ellipsoid_polar_semi_axis_um": "ellipsoid_polar_semi_axis_um",
+        "ellipsoid_fit_slices": "ellipsoid_fit_slices",
+        "ellipsoid_fit_rms": "ellipsoid_fit_rms",
+    }
+    return pd.DataFrame([{column: summary.get(key, np.nan) for column, key in columns.items()}])
+
+
+def whole_spheroid_lines(result: dict[str, float | int | str]) -> list[str]:
+    """Summary lines about the ellipsoid and the cell count in the whole spheroid."""
+    if result["ellipsoid_status"] != "ok":
+        return [f"Об'єм усього сфероїда не оцінено: {result['ellipsoid_reason']}."]
+    radius = float(result["ellipsoid_equatorial_radius_um"])
+    polar = float(result["ellipsoid_polar_semi_axis_um"])
+    lines = [
+        f"Еліпсоїд: екватор — зріз {result['ellipsoid_equator_slice']}, еквівалентний радіус екватора "
+        f"{radius:.1f} мкм, полярна піввісь {polar:.1f} мкм (c/a = {polar / radius:.2f}); "
+        f"підгонка за {result['ellipsoid_fit_slices']} зрізами, відхилення {result['ellipsoid_fit_rms']:.3f}",
+    ]
+    whole_gross = float(result["whole_volume_um3"]) + float(result.get("deadzone_volume_um3", 0.0))
+    if result["whole_volume_source"] == "ellipsoid":
+        lines.append(
+            f"Об'єм усього сфероїда за еліпсоїдом: {whole_gross:.2f} мкм³ "
+            f"(видима частина — {100 * float(result['visible_fraction']):.0f}%)"
+        )
+    else:
+        lines.append(
+            f"Об'єм усього сфероїда: {whole_gross:.2f} мкм³ — дорівнює видимому, бо еліпсоїд "
+            f"({float(result['ellipsoid_volume_um3']):.2f} мкм³) менший за видиму частину"
+        )
+    if "deadzone_volume_um3" in result:
+        lines.append(
+            f"Об'єм усього сфероїда без видимих мертвих зон: {float(result['whole_volume_um3']):.2f} мкм³"
+        )
+    count = float(result["whole_expected_count"])
+    lines += [
+        f"Очікувана кількість клітин у всьому сфероїді E[N]: {count:.2f}",
+        f"Стандартне відхилення кількості клітин у всьому сфероїді: {float(result['whole_count_sd']):.2f}",
+        "Наближений нормальний 95% інтервал для всього сфероїда: "
+        f"[{float(result['whole_ci95_low']):.2f}, {float(result['whole_ci95_high']):.2f}]",
+        f"Точкова оцінка для всього сфероїда (ціле число): {int(round(count))}",
+    ]
+    return lines
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -332,12 +510,14 @@ def main(argv: list[str] | None = None) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     analysis_path = args.output / f"{args.id}_analysis.csv"
     analysis.to_csv(analysis_path, index=False)
+    volume_path = args.output / f"{args.id}_volume.csv"
+    volume_table(result).to_csv(volume_path, index=False)
 
     count_mean = float(result["expected_count"])
     count_sd = float(result["count_sd"])
     summary_lines = [
         f"Стек: {args.id}",
-        f"Об'єм сфероїда: {result['spheroid_volume_um3']:.2f} мкм³",
+        f"Об'єм видимої частини сфероїда: {result['spheroid_volume_um3']:.2f} мкм³",
         f"Використано профілів клітин: {result['profile_count']}",
         f"Середній діаметр 2D-профілю: {result['mean_diameter_2d_um']:.3f} мкм",
         f"Оцінений середній діаметр 3D-клітини: {result['mean_diameter_3d_um']:.3f} мкм",
@@ -347,13 +527,16 @@ def main(argv: list[str] | None = None) -> int:
         f"Середній об'єм клітини: {result['cell_volume_um3']:.2f} мкм³",
         f"CV_V^2: {result['cv_cell_volume_squared']:.6f}",
         f"Коефіцієнт заповнення P: {result['packing_fraction']:.3f}",
-        f"Очікувана кількість клітин E[N]: {count_mean:.2f}",
+        f"Очікувана кількість клітин у видимій частині E[N]: {count_mean:.2f}",
         f"Дисперсія кількості клітин D(N): {result['count_variance']:.2f}",
         f"Стандартне відхилення кількості клітин: {count_sd:.2f}",
         f"Наближений нормальний 95% інтервал: [{result['ci95_low']:.2f}, {result['ci95_high']:.2f}]",
         f"Точкова оцінка (ціле число): {int(round(count_mean))}",
+        *whole_spheroid_lines(result),
         "Поправку Аберкромбі не застосовано: оптична товщина t невідома.",
         "Примітка: 3D-параметри оцінюються за 2D-профілями логнормальною моделлю з проєкцією Абеля, якщо дозволяє вибірка; інакше — резервним методом моментів Вікселла.",
+        "Примітка: об'єм усього сфероїда — еліпсоїд, підігнаний за зрізами від першого непорожнього до найбільшого "
+        "перерізу (екватора); невидиму частину відновлено дзеркально, мертві зони в ній не враховано.",
     ]
     if "deadzone_volume_um3" in result:
         summary_lines.insert(
@@ -362,7 +545,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         summary_lines.insert(
             3,
-            "Об'єм сфероїда до вирахування мертвих зон: "
+            "Об'єм видимої частини до вирахування мертвих зон: "
             f"{result['spheroid_volume_before_deadzone_um3']:.2f} мкм³",
         )
     summary_path = args.output / f"{args.id}_summary.txt"
@@ -377,6 +560,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\n".join(summary_lines))
     print(f"Аналіз за зрізами збережено: {analysis_path}")
+    print(f"Об'єми сфероїда збережено: {volume_path}")
     print(f"Зведення збережено: {summary_path}")
 
     return 0
