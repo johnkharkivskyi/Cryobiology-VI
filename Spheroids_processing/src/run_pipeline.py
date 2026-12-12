@@ -60,12 +60,15 @@ KEY_LINE_PATTERNS = tuple(re.compile(pattern) for pattern in (
     r"^Мертвих зон: ",                                   # unet_dead_zones
     r"^Об'єм мертвих зон: ",                             # unet_dead_zones
     r"^\[zst_\d{3}\] Тривимірних зон: ",                 # link_zones_lsm (InstanSeg)
-    r"^Об'єм сфероїда: ",                                # count_cells
+    r"^Об'єм видимої частини сфероїда: ",                # count_cells
     r"^Вирахуваний об'єм мертвих зон",                   # count_cells
-    r"^Очікувана кількість клітин E\[N\]",               # count_cells
+    r"^Очікувана кількість клітин у видимій частині E\[N\]",  # count_cells
+    r"^Еліпсоїд: ",                                      # count_cells
+    r"^Об'єм усього сфероїда( за еліпсоїдом|:| не оцінено)",  # count_cells
+    r"^Очікувана кількість клітин у всьому сфероїді E\[N\]",  # count_cells
     r"^Ядер із червоним маркером: ",                     # count_red
     r"^Середній діаметр еквівалентного кола",            # summarize_cells
-    r"^Монте-Карло N: ",                                 # mc_cells
+    r"^Монте-Карло N ",                                  # mc_cells
     r"^УВАГА",                                           # a stage's own warning, e.g. a low-dye stack
     r"^попередження .*CUDA недоступна",                  # the stage runs on the CPU
 ))
@@ -176,12 +179,19 @@ def stack_summary(outputs):
     """One line with the main results of a stack, from the outputs of its stages."""
     text = "\n".join(outputs)
     parts = []
-    cells = re.search(r"^Точкова оцінка \(ціле число\): (\d+)", text, re.M)
-    if cells:
-        parts.append(f"клітин ≈ {cells[1]}")
-    mc = re.search(r"^Монте-Карло N: середнє=([\d.]+).*95%=\[([\d.]+); ([\d.]+)\]", text, re.M)
-    if mc:
-        parts.append(f"Монте-Карло {float(mc[1]):.0f} (95%: {float(mc[2]):.0f}–{float(mc[3]):.0f})")
+    for label, point, monte_carlo in (
+        ("видима частина", r"Точкова оцінка \(ціле число\)", "видима частина"),
+        ("весь сфероїд (еліпсоїд)", r"Точкова оцінка для всього сфероїда \(ціле число\)", "весь сфероїд"),
+    ):
+        cells = re.search(rf"^{point}: (\d+)", text, re.M)
+        mc = re.search(
+            rf"^Монте-Карло N \({monte_carlo}\): середнє=([\d.]+).*95%=\[([\d.]+); ([\d.]+)\]", text, re.M
+        )
+        if cells and mc:
+            parts.append(f"клітин, {label}: ≈ {cells[1]}, Монте-Карло {float(mc[1]):.0f} "
+                         f"(95%: {float(mc[2]):.0f}–{float(mc[3]):.0f})")
+        elif cells:
+            parts.append(f"клітин, {label}: ≈ {cells[1]}")
     zones = re.search(r"^Мертвих зон: (\d+) на (\d+) із \d+ зрізів; тривимірних зон: (\d+)", text, re.M)
     zones_instanseg = re.search(r"^\[zst_\d{3}\] Тривимірних зон: (\d+) \| Об'єм мертвих зон: ([\d.]+) мкм³", text, re.M)
     if zones:
@@ -499,6 +509,7 @@ def run_pipeline(
                 [
                     python, "-m", "src.cell_count.mc_cells",
                     "--analysis", str(output_path / f"{stack_id}_analysis.csv"),
+                    "--volumes", str(output_path / f"{stack_id}_volume.csv"),
                     "--areas", str(output_path / f"cell_areas_zst_{stack_id}.csv"),
                     *(
                         ["--cell-cv-3d", str(cell_cv_3d)]
