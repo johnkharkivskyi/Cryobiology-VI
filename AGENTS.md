@@ -38,6 +38,9 @@ README with details; read it before changing that folder.
   CPU build of torch. Keep it green.
 - U-Net changes: also `python tools/smoke_test.py --data ../kaggle_data --work <tmp>` in `dead_zones_unet/` (needs the
   Kaggle data, 2–3 min). The full workflow of an experiment is in `dead_zones_unet/README.md`.
+- **Training experiment on Kaggle:** follow `.claude/skills/kaggle-experiment/SKILL.md`, which gives the order of the
+  steps, the stop points, the budget check and how to judge and log the result. Claude Code loads it as a skill; other
+  agents can use it as a checklist.
 - Full run on real data: `cd Spheroids_processing && python -m src.run_pipeline --start 1 --end 30`
   (`--deadzone-device cpu` without a GPU).
 
