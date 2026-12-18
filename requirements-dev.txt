@@ -1,0 +1,2 @@
+# Tools for the repository checks (python scripts/check.py); the CI lint job installs this file.
+ruff==0.8.6

@@ -36,10 +36,10 @@ The details and every variant tried are in `dead_zones_unet/README.md` and `dead
 ## Quick start
 
 ```bash
-cd Spheroids_processing
-python -m pip install -r requirements.txt            # Python 3.11
-python -m unittest discover -s tests                 # about 20 s, no data needed
-python -m src.run_pipeline --start 1 --end 30        # needs the .lsm stacks in data/raw_data/
+python -m pip install -r Spheroids_processing/requirements.txt -r requirements-dev.txt   # Python 3.11
+python scripts/check.py              # lint, repository hygiene, unit tests (about 20 s, no data needed)
+python scripts/get_kaggle_data.py    # sections and annotation from the private Kaggle datasets (needs access)
+cd Spheroids_processing && python -m src.run_pipeline --start 1 --end 30   # needs the .lsm stacks in data/raw_data/
 ```
 
 The data are not in the repository. They live in private Kaggle datasets; ask the team for access.

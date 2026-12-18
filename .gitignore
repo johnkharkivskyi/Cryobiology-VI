@@ -15,6 +15,7 @@ access_token*
 
 # Data and generated outputs (the data live in private Kaggle datasets)
 /Data/
+/kaggle_data/
 *.lsm
 dead_zones_instanseg/InstanSeg_training/kaggle_upload/
 dead_zones_instanseg/InstanSeg_training/runs/

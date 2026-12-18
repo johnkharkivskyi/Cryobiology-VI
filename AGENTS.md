@@ -19,29 +19,35 @@ README with details; read it before changing that folder.
 | `dead_zones_instanseg/` | InstanSeg baseline that came before the U-Net: training notebook, benchmarks v8 / v10, pixel metrics | Baseline and history; the pipeline uses it only with `--deadzone-model instanseg` |
 | `cell_count_theory/` | Theory of the cell-count estimate (Ukrainian) and its checks (Russian) | Documents only, no runnable code |
 | `deadzone_linking/` | Standalone linking of 2D zones across slices | Older copy of `Spheroids_processing/src/dead_zones/standalone/`; do not edit |
+| `scripts/` | `check.py` (all checks, the same as CI), `get_kaggle_data.py` (download of the data) | Repository tools |
 
 ## Setup and checks
 
 - Python 3.11. `requirements.txt` pins exact versions; the tests also pass with older ones (checked with numpy 1.26,
   torch 2.7 CPU).
-- Install: `cd Spheroids_processing && python -m pip install -r requirements.txt`.
-- **Tests: `cd Spheroids_processing && python -m unittest discover -s tests`** — about 20 s on CPU. They need no
-  data, no GPU and no network. Run them after any change in `Spheroids_processing/src/` or `dead_zones_unet/dzseg/`
-  (the pipeline imports `dzseg`).
-- **Lint: `ruff check .`** from the repository root. `ruff.toml` selects syntax errors and undefined names only and
-  skips notebooks; do not widen it in a PR that also changes code.
-- **CI** (`.github/workflows/tests.yml`) runs the tests and the lint on every push and pull request, with the
-  pinned `requirements.txt` and the CPU build of torch. Keep it green.
-- U-Net changes: also `python tools/smoke_test.py --data <kaggle data> --work <tmp>` in `dead_zones_unet/` (needs the
-  Kaggle datasets, 2–3 min). The full workflow of an experiment is in `dead_zones_unet/README.md`.
+- Install: `python -m pip install -r Spheroids_processing/requirements.txt -r requirements-dev.txt` (without a GPU add
+  `--extra-index-url https://download.pytorch.org/whl/cpu`).
+- **All checks: `python scripts/check.py`** from the repository root; CI runs the same script. Steps can also run
+  one at a time (`python scripts/check.py tests`):
+  - `lint`: ruff with `ruff.toml` (syntax errors and undefined names only, notebooks skipped). Do not widen the rules
+    in a PR that also changes code;
+  - `hygiene`: nothing over 10 MB in the git index except the two pipeline models, no `.lsm`, no credential files;
+  - `tests`: the unit tests of `Spheroids_processing`, about 20 s on CPU, no data, GPU or network. Run them after any
+    change in `Spheroids_processing/src/` or `dead_zones_unet/dzseg/` (the pipeline imports `dzseg`).
+- **CI** (`.github/workflows/tests.yml`) runs it on every push and pull request, with the pinned requirements and the
+  CPU build of torch. Keep it green.
+- U-Net changes: also `python tools/smoke_test.py --data ../kaggle_data --work <tmp>` in `dead_zones_unet/` (needs the
+  Kaggle data, 2–3 min). The full workflow of an experiment is in `dead_zones_unet/README.md`.
 - Full run on real data: `cd Spheroids_processing && python -m src.run_pipeline --start 1 --end 30`
   (`--deadzone-device cpu` without a GPU).
 
 ## Data and weights
 
 - **The data are not in the repository.** 30 stacks `zst_001` … `zst_030`, 402 slices 512×512. They live in private
-  Kaggle datasets of the account `dmytrokoziuk` (`cryo6-dead-zones`, `cryo6-dead-zones-labels-v2`, see
-  `dead_zones_unet/README.md`); ask the team for access. Raw `.lsm` go to `Spheroids_processing/data/raw_data/`.
+  Kaggle datasets of the account `dmytrokoziuk`; ask the team for access. **`python scripts/get_kaggle_data.py`**
+  downloads the sections and annotation v2 into `kaggle_data/` (`--instanseg` also puts the zips where
+  `dead_zones_instanseg` expects them, `--models` adds the InstanSeg runs v7–v9, `--list` describes the datasets).
+- Raw `.lsm` stacks are not on Kaggle; the pipeline needs them in `Spheroids_processing/data/raw_data/`.
 - Annotation v2 of dead zones: 386 zones on 124 slices of 23 stacks, three annotators, every slice reviewed (an empty
   label file means "no zones").
 - The 10 low-dye stacks (009, 010, 011, 012, 013, 017, 024, 026, 027, 028) are excluded from training and evaluation.

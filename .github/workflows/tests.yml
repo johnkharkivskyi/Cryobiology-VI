@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install ruff==0.8.6
-      - run: ruff check .
+      - run: pip install -r requirements-dev.txt
+      - run: python scripts/check.py lint hygiene
 
   unit-tests:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
@@ -35,5 +35,4 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r Spheroids_processing/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
       - name: Unit tests (no data, no GPU)
-        working-directory: Spheroids_processing
-        run: python -m unittest discover -s tests -v
+        run: python scripts/check.py tests
