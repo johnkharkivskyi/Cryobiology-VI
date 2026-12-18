@@ -7,14 +7,15 @@
 
 Afterwards `--data kaggle_data` works for the tools of dead_zones_unet (they find the folders at any depth).
 
-The datasets are private (owner dmytrokoziuk): ask the team to share them with your Kaggle account. The Kaggle CLI
-must be installed (`pip install kaggle`) and have an API token (Kaggle -> Settings -> API -> Create New Token).
-Raw .lsm stacks are not on Kaggle; the pipeline in Spheroids_processing needs them in data/raw_data/.
+The datasets are public (owner dmytrokoziuk, since 2026-12-18): no Kaggle account, token or CLI is needed, the
+script downloads them over HTTPS with the standard library. Raw .lsm stacks are not on Kaggle; the pipeline in
+Spheroids_processing needs them in data/raw_data/.
 """
 import argparse
 import shutil
-import subprocess
 import sys
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -32,9 +33,7 @@ INSTANSEG_NAMES = {"cryo6-dead-zones": "cryo6_dead_zones.zip",
                    "cryo6-dead-zones-labels-v2": "cryo6_dead_zones_labels_v2.zip"}
 
 
-def kaggle_cmd():
-    exe = shutil.which("kaggle")
-    return [exe] if exe else [sys.executable, "-m", "kaggle"]
+URL = "https://www.kaggle.com/api/v1/datasets/download/{owner}/{name}"
 
 
 def download(name, dest, force):
@@ -42,18 +41,29 @@ def download(name, dest, force):
     if zpath.exists() and not force:
         print(f"{name}: {zpath} already there (--force to download again)")
         return zpath
-    cmd = kaggle_cmd() + ["datasets", "download", f"{OWNER}/{name}", "-p", str(dest), "--force"]
-    print("$", " ".join(cmd), flush=True)
+    url = URL.format(owner=OWNER, name=name)
+    part = zpath.with_name(zpath.name + ".part")
+    print(f"{name}: {url}", flush=True)
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    except OSError as e:
-        sys.exit(f"cannot run the Kaggle CLI ({e}): pip install kaggle")
-    out = (res.stdout + res.stderr).strip()
-    if res.returncode != 0 or not zpath.exists():
-        print(out)
-        # Kaggle answers the same way to a wrong token and to a missing share, so name both causes
-        sys.exit(f"{name}: download failed. Check that the Kaggle CLI has a valid API token (Kaggle -> Settings -> "
-                 f"API -> Create New Token) and that the team shared {OWNER}/{name} with your Kaggle account.")
+        req = urllib.request.Request(url, headers={"User-Agent": "cryo6-get-kaggle-data"})
+        with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
+            total, done = int(r.headers.get("Content-Length") or 0), 0
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+                done += len(chunk)
+                if total >= 2**20:
+                    print(f"\r  {done / 2**20:.0f} / {total / 2**20:.0f} MB", end="", flush=True)
+        print()
+    except urllib.error.HTTPError as e:
+        part.unlink(missing_ok=True)
+        sys.exit(f"{name}: download failed, HTTP {e.code}. The dataset may have been renamed or made private again.")
+    except (urllib.error.URLError, TimeoutError) as e:
+        part.unlink(missing_ok=True)
+        sys.exit(f"{name}: no connection to kaggle.com ({getattr(e, 'reason', e)}); try again later.")
+    if not zipfile.is_zipfile(part):
+        part.unlink(missing_ok=True)
+        sys.exit(f"{name}: the download is not a zip archive; try again later.")
+    part.replace(zpath)
     print(f"{name}: {zpath.stat().st_size / 2**20:.1f} MB")
     return zpath
 

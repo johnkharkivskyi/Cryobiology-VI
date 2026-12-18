@@ -37,12 +37,12 @@ The details and every variant tried are in `dead_zones_unet/README.md` and `dead
 
 ```bash
 python -m pip install -r Spheroids_processing/requirements.txt -r requirements-dev.txt   # Python 3.11
-python scripts/check.py              # lint, repository hygiene, unit tests (about 20 s, no data needed)
-python scripts/get_kaggle_data.py    # sections and annotation from the private Kaggle datasets (needs access)
+python scripts/check.py              # lint, repository hygiene, unit tests (under a minute, no data needed)
+python scripts/get_kaggle_data.py    # sections and annotation from the public Kaggle datasets (no account needed)
 cd Spheroids_processing && python -m src.run_pipeline --start 1 --end 30   # needs the .lsm stacks in data/raw_data/
 ```
 
-The data are not in the repository. They live in private Kaggle datasets; ask the team for access.
+The data are not in the repository. They live in public Kaggle datasets of the account `dmytrokoziuk`.
 The two dead-zone models used by the pipeline are in `Spheroids_processing/models/`.
 
 ## Contributing

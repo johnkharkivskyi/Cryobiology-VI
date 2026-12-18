@@ -43,7 +43,7 @@ All numbers below come from 4-fold cross-validation by stacks on the 20 normally
 ## Data and weights
 
 These are not stored here:
-- **Data.** It is in the private Kaggle datasets `dmytrokoziuk/cryo6-dead-zones` and `dmytrokoziuk/cryo6-dead-zones-labels-v2`. The scripts expect them as `InstanSeg_training/kaggle_upload/cryo6_dead_zones.zip` and `.../cryo6_dead_zones_labels_v2.zip`. A few scripts also read the full dataset from `Data/Spheroids.zip` at the repository root.
+- **Data.** It is in the public Kaggle datasets `dmytrokoziuk/cryo6-dead-zones` and `dmytrokoziuk/cryo6-dead-zones-labels-v2`; `python scripts/get_kaggle_data.py --instanseg` from the repository root puts them in place. The scripts expect them as `InstanSeg_training/kaggle_upload/cryo6_dead_zones.zip` and `.../cryo6_dead_zones_labels_v2.zip`. A few scripts also read the full dataset from `Data/Spheroids.zip` at the repository root.
 - **Weights and raw predictions** of all runs, and the cross-validated predictions (`cv_predictions_*.npz`) that `pixel_metrics.py` reads. They stay in the outputs of the Kaggle kernel.
 
 The InstanSeg weights used by the pipeline are `../Spheroids_processing/models/dead_zones_instanseg.pth`.

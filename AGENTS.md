@@ -32,7 +32,8 @@ README with details; read it before changing that folder.
   - `lint`: ruff with `ruff.toml` (syntax errors and undefined names only, notebooks skipped). Do not widen the rules
     in a PR that also changes code;
   - `hygiene`: nothing over 10 MB in the git index except the two pipeline models, no `.lsm`, no credential files;
-  - `tests`: the unit tests of `Spheroids_processing`, about 20 s on CPU, no data, GPU or network. Run them after any
+  - `tests`: the unit tests of `Spheroids_processing`, under a minute on CPU, no data, GPU or network (they also load
+    the two stored models and run the U-Net on a synthetic slice). Run them after any
     change in `Spheroids_processing/src/` or `dead_zones_unet/dzseg/` (the pipeline imports `dzseg`).
 - **CI** (`.github/workflows/tests.yml`) runs it on every push and pull request, with the pinned requirements and the
   CPU build of torch. Keep it green.
@@ -46,16 +47,20 @@ README with details; read it before changing that folder.
 
 ## Data and weights
 
-- **The data are not in the repository.** 30 stacks `zst_001` … `zst_030`, 402 slices 512×512. They live in private
-  Kaggle datasets of the account `dmytrokoziuk`; ask the team for access. **`python scripts/get_kaggle_data.py`**
-  downloads the sections and annotation v2 into `kaggle_data/` (`--instanseg` also puts the zips where
+- **The data are not in the repository.** 30 stacks `zst_001` … `zst_030`, 402 slices 512×512. They live in public
+  Kaggle datasets of the account `dmytrokoziuk` (public since 2026-12-18; no account or token needed).
+  **`python scripts/get_kaggle_data.py`** downloads the sections and annotation v2 into `kaggle_data/` (`--instanseg` also puts the zips where
   `dead_zones_instanseg` expects them, `--models` adds the InstanSeg runs v7–v9, `--list` describes the datasets).
 - Raw `.lsm` stacks are not on Kaggle; the pipeline needs them in `Spheroids_processing/data/raw_data/`.
 - Annotation v2 of dead zones: 386 zones on 124 slices of 23 stacks, three annotators, every slice reviewed (an empty
   label file means "no zones").
 - The 10 low-dye stacks (009, 010, 011, 012, 013, 017, 024, 026, 027, 028) are excluded from training and evaluation.
+  In the code the list lives only in `Spheroids_processing/src/stack_quality.py`; a test keeps the copies in the
+  historical results and in this file consistent with it.
 - Weights stored in git: `Spheroids_processing/models/dead_zones_unet.pt` (49 MB) and `dead_zones_instanseg.pth`
   (15 MB). All other weights stay in the outputs of the Kaggle kernels. Do not add more large binaries.
+- Checkpoints are loaded with `torch.load(..., weights_only=True)`: save only tensors and plain Python types in them
+  (convert numpy scalars with `float()`), or the pipeline will refuse to load them.
 - **Training runs on Kaggle only** (free account, 2× T4). Locally: tests, smoke tests and CPU evaluation.
 
 ## Rules

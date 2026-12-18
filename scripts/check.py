@@ -7,7 +7,7 @@ Steps:
   lint     ruff with ruff.toml (syntax errors and undefined names); needs `pip install -r requirements-dev.txt`
   hygiene  files in the git index: nothing over 10 MB except the two pipeline models, no microscopy data,
            no credential files
-  tests    the unit tests of Spheroids_processing (about 20 s, no data, no GPU); needs its requirements.txt
+  tests    the unit tests of Spheroids_processing (under a minute, no data, no GPU); needs its requirements.txt
 """
 import argparse
 import fnmatch
