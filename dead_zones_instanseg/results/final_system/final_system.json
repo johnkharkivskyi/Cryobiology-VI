@@ -1,0 +1,62 @@
+{
+  "name": "InstanSeg base, vote >= 2 of 4 final models (run v10) + post-processing",
+  "created": "2026-11-28",
+  "models": [
+    {
+      "run": "v10",
+      "job": "final_base_v1"
+    },
+    {
+      "run": "v10",
+      "job": "final_base_v2"
+    },
+    {
+      "run": "v10",
+      "job": "final_base_v3"
+    },
+    {
+      "run": "v10",
+      "job": "final_base_v4"
+    }
+  ],
+  "models_note": "final_base_vk: trained on 18 of the 20 normally stained stacks, epoch chosen on the 2 VAL stacks of fold fk (best validation score), seeds 42 / 7 / 13 / 99; models_only_dead_zones_v10.zip",
+  "vote": 2,
+  "post": {
+    "min_area": 40.0,
+    "max_area": null,
+    "ring": 0.5,
+    "z3d": true
+  },
+  "post_note": "chosen on all 4 folds of the cross-validation for the same vote of the 4 cross-validation models",
+  "min_object_um2": 10.0,
+  "link_min_overlap": 0.1,
+  "staining_p99_min": 130,
+  "staining_note": "max over slices of the 99th percentile of green < 130 -> unreliable: all 10 weakly stained stacks and 5 normal ones (zst_014, 015, 016, 018, 025)",
+  "weak_staining_stacks": [
+    "zst_009",
+    "zst_010",
+    "zst_011",
+    "zst_012",
+    "zst_013",
+    "zst_017",
+    "zst_024",
+    "zst_026",
+    "zst_027",
+    "zst_028"
+  ],
+  "cv": {
+    "tp": 114,
+    "fp": 454,
+    "fn": 260,
+    "precision": 0.2007042253521127,
+    "recall": 0.3048128342245989,
+    "f1": 0.24203821656050956,
+    "accuracy": 0.13768115942028986,
+    "dice": 0.3595827584638477,
+    "gt_slices": 115,
+    "found_slices": 96,
+    "false_slices": 37,
+    "slices": 282
+  },
+  "cv_note": "4-fold cross-validation over the 20 normally stained stacks (282 slices, 374 zones), IoU 0.5, vote of the 4 models of a fold (v8 base, v9 base, v10 base_s7, v10 base_s13), post-processing by nested CV"
+}

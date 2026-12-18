@@ -1,0 +1,132 @@
+
+===== zst_001: voxel 0.87891x0.87891x8.0 um, slices 29, non-empty 27, global median T 21.0
+equator slice 22 (file #23), eq area 99756 px, a=147.7 b=166.0 c=176.0 um, start slice 1
+code-logic: total cells 9675, volume 11215950.66 um3
+methods: {'Real': 22, 'GlobalModel': 3, 'Empty': 2, 'LocalFit': 2}
+  code_logic_trapezoid                            11.216 e6 um3
+  sum_final_areas_x_dz                            11.510 e6 um3  <-- within 2% of 11.51e6
+  sum_raw_mask_x_dz                                6.615 e6 um3
+  sum_filled_mask_x_dz                             8.950 e6 um3
+  trapezoid_filled_mask                            8.950 e6 um3
+  manual_union_cavalieri                          11.098 e6 um3
+  manual_union_trapezoid                          11.097 e6 um3
+  manual_filled_cavalieri                         11.098 e6 um3
+  manual_filled_trapezoid                         11.097 e6 um3
+  manual_sum_of_polygons_x_dz                     11.213 e6 um3
+  manual_spheroid+deadzone_filled_cavalieri       11.179 e6 um3
+  ellipsoid_full_4/3pi_abc                        18.083 e6 um3
+  ellipsoid_half_2/3pi_abc                         9.042 e6 um3
+  ellipsoid_full_c_from_all_slices                11.508 e6 um3  <-- within 2% of 11.51e6
+  cylinder_eq_area_x_visible_height               17.261 e6 um3
+Dice code-filled vs manual-filled: median 0.856, min 0.000; IoU median 0.749
+per-slice areas (px): code_final | code_filled | manual_filled | manual polygons
+   0 Empty                0       0       0    0
+   1 Real              3780    3780       0    0
+   2 Real             12752   12752   27048    2
+   3 Real             18477   18477   36953    1
+   4 Real             26507   26507   44531    1
+   5 Real             32428   32428   50300    1
+   6 Real             32908   32908   56392    2
+   7 Real             32404   32404   59266    1
+   8 Real             39800   39800   53252    3
+   9 Real             48631   48631   62831    4
+  10 Real             59124   59124   69836    8
+  11 Real             66441   66441   74413    7
+  12 Real             72596   72596   82707    5
+  13 Real             78897   78897   82454    3
+  14 Real             85388   85388   90948    3
+  15 Real             89002   89002   94179    1
+  16 Real             92287   92287   96646    1
+  17 Real             95154   95154   98857    1
+  18 Real             96458   96458   99624    1
+  19 Real             97473   97473   99633    1
+  20 Real             98318   98318   99618    1
+  21 Real             99213   99213  100468    1
+  22 Real             99899   99899   99530    1
+  23 GlobalModel      99550   22869   99488    1
+  24 GlobalModel      98931   20553   99301    1
+  25 GlobalModel      97901   16100    9655   16
+  26 LocalFit         92995    8446    6093   13
+  27 LocalFit         95211    2367    1626    9
+  28 Empty                0       0     201    2
+
+===== zst_003: voxel 0.87891x0.87891x12.7 um, slices 16, non-empty 14, global median T 39.0
+equator slice 13 (file #14), eq area 117278 px, a=127.3 b=226.4 c=165.1 um, start slice 1
+code-logic: total cells 4965, volume 8802116.83 um3
+methods: {'Real': 8, 'LocalFit': 5, 'Empty': 2, 'GlobalModel': 1}
+  code_logic_trapezoid                             8.802 e6 um3
+  sum_final_areas_x_dz                             9.374 e6 um3
+  sum_raw_mask_x_dz                                3.897 e6 um3
+  sum_filled_mask_x_dz                             4.568 e6 um3
+  trapezoid_filled_mask                            4.568 e6 um3
+  manual_union_cavalieri                           7.406 e6 um3
+  manual_union_trapezoid                           7.406 e6 um3
+  manual_filled_cavalieri                          7.406 e6 um3
+  manual_filled_trapezoid                          7.406 e6 um3
+  manual_sum_of_polygons_x_dz                      7.406 e6 um3
+  manual_spheroid+deadzone_filled_cavalieri        7.406 e6 um3
+  ellipsoid_full_4/3pi_abc                        19.943 e6 um3
+  ellipsoid_half_2/3pi_abc                         9.972 e6 um3
+  ellipsoid_full_c_from_all_slices                11.506 e6 um3  <-- within 2% of 11.51e6
+  cylinder_eq_area_x_visible_height               17.258 e6 um3
+Dice code-filled vs manual-filled: median 0.701, min 0.258; IoU median 0.541
+per-slice areas (px): code_final | code_filled | manual_filled | manual polygons
+   0 Empty                0       0       0    0
+   1 Real              4301    4301   14298    1
+   2 Real             17696   17696   30027    1
+   3 Real             32076   32076   45167    1
+   4 Real             42407   42407   57751    1
+   5 Real             52357   52357   67699    1
+   6 Real             69454   69454   76119    1
+   7 Real             76816   76816   82274    1
+   8 Real             82937   82937   86814    1
+   9 LocalFit         80188   35969   90523    1
+  10 LocalFit         84065   27238   92900    1
+  11 LocalFit         89449   14809   94184    1
+  12 LocalFit         89895    6809   12882    9
+  13 LocalFit        117278    2523    3681   11
+  14 GlobalModel     116584     185     567    6
+  15 Empty                0       0       0    0
+
+===== zst_006: voxel 2.48592x2.48592x12.7 um, slices 19, non-empty 17, global median T 32.0
+equator slice 10 (file #11), eq area 87190 px, a=249.5 b=687.5 c=127.0 um, start slice 1
+code-logic: total cells 37691, volume 69439934.91 um3
+methods: {'LocalFit': 9, 'GlobalModel': 8, 'Empty': 2}
+  code_logic_trapezoid                            69.440 e6 um3
+  sum_final_areas_x_dz                            71.185 e6 um3
+  sum_raw_mask_x_dz                                7.183 e6 um3
+  sum_filled_mask_x_dz                             7.432 e6 um3
+  trapezoid_filled_mask                            7.432 e6 um3
+  manual_union_cavalieri                          11.330 e6 um3  <-- within 2% of 11.51e6
+  manual_union_trapezoid                          11.327 e6 um3  <-- within 2% of 11.51e6
+  manual_filled_cavalieri                         11.332 e6 um3  <-- within 2% of 11.51e6
+  manual_filled_trapezoid                         11.329 e6 um3  <-- within 2% of 11.51e6
+  manual_sum_of_polygons_x_dz                     11.331 e6 um3  <-- within 2% of 11.51e6
+  manual_spheroid+deadzone_filled_cavalieri       11.332 e6 um3  <-- within 2% of 11.51e6
+  ellipsoid_full_4/3pi_abc                        91.240 e6 um3
+  ellipsoid_half_2/3pi_abc                        45.620 e6 um3
+  ellipsoid_full_c_from_all_slices                82.116 e6 um3
+  cylinder_eq_area_x_visible_height              123.174 e6 um3
+Dice code-filled vs manual-filled: median 0.713, min 0.000; IoU median 0.554
+per-slice areas (px): code_final | code_filled | manual_filled | manual polygons
+   0 Empty                0       0       0    0
+   1 GlobalModel      16566     105       0    0
+   2 LocalFit         30968    4720    7199    8
+   3 LocalFit         33660    8126   12805    9
+   4 LocalFit         36877   11765   16961    6
+   5 LocalFit         40199   16071   19709    4
+   6 LocalFit         40904   19009   21470    4
+   7 LocalFit         36590   16894   22296    3
+   8 LocalFit         36322    7690   22253    3
+   9 LocalFit         59465    4967    9970   13
+  10 LocalFit         87190    2340    5587   10
+  11 GlobalModel      86318    1175    2507   10
+  12 GlobalModel      83702     196     876    6
+  13 GlobalModel      79343     443     635    3
+  14 GlobalModel      73240     435     718    1
+  15 GlobalModel      65393     280     588    3
+  16 GlobalModel      55802     258     396    1
+  17 GlobalModel      44467     226     333    1
+  18 Empty                0       0      86    1
+
+saved task1_cell_count/results/verification/D_summary.csv

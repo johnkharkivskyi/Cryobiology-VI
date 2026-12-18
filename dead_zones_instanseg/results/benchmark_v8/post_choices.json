@@ -1,0 +1,308 @@
+{
+  "v8_all": {
+    "per_fold": {
+      "f1": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": true
+      },
+      "f2": {
+        "min_area": 20.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f3": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": true
+      },
+      "f4": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      }
+    },
+    "on_all_folds": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "on_all_folds_score": {
+      "tp": 76,
+      "fp": 453,
+      "fn": 298,
+      "ptp": 17420,
+      "pfp": 47734,
+      "pfn": 54401,
+      "slices": 282,
+      "gt_slices": 115,
+      "found_slices": 93,
+      "false_slices": 45,
+      "precision": 0.14366729678638943,
+      "recall": 0.20320855614973263,
+      "f1": 0.16832779623477298,
+      "accuracy": 0.09189842805320435,
+      "dice": 0.25435298412119
+    }
+  },
+  "v8_base": {
+    "per_fold": {
+      "f1": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f2": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f3": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f4": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      }
+    },
+    "on_all_folds": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "on_all_folds_score": {
+      "tp": 86,
+      "fp": 406,
+      "fn": 288,
+      "ptp": 22798,
+      "pfp": 46294,
+      "pfn": 49023,
+      "slices": 282,
+      "gt_slices": 115,
+      "found_slices": 97,
+      "false_slices": 36,
+      "precision": 0.17479674796747968,
+      "recall": 0.22994652406417113,
+      "f1": 0.19861431870669746,
+      "accuracy": 0.11025641025641025,
+      "dice": 0.3235755395172908
+    }
+  },
+  "v8_ch2": {
+    "per_fold": {
+      "f1": {
+        "min_area": 10.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f2": {
+        "min_area": 10.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f3": {
+        "min_area": 10.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f4": {
+        "min_area": 20.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": false
+      }
+    },
+    "on_all_folds": {
+      "min_area": 10.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "on_all_folds_score": {
+      "tp": 54,
+      "fp": 161,
+      "fn": 320,
+      "ptp": 11229,
+      "pfp": 17349,
+      "pfn": 60592,
+      "slices": 282,
+      "gt_slices": 115,
+      "found_slices": 60,
+      "false_slices": 21,
+      "precision": 0.25116279069767444,
+      "recall": 0.1443850267379679,
+      "f1": 0.1833616298811545,
+      "accuracy": 0.10093457943925234,
+      "dice": 0.22368748692716062
+    }
+  },
+  "v8_px15": {
+    "per_fold": {
+      "f1": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": false
+      },
+      "f2": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": false
+      },
+      "f3": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": false
+      },
+      "f4": {
+        "min_area": 10.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": false
+      }
+    },
+    "on_all_folds": {
+      "min_area": 80.0,
+      "max_area": null,
+      "ring": 0.3,
+      "z3d": false
+    },
+    "on_all_folds_score": {
+      "tp": 17,
+      "fp": 22,
+      "fn": 357,
+      "ptp": 3539,
+      "pfp": 5870,
+      "pfn": 68282,
+      "slices": 282,
+      "gt_slices": 115,
+      "found_slices": 20,
+      "false_slices": 4,
+      "precision": 0.4358974358974359,
+      "recall": 0.045454545454545456,
+      "f1": 0.08232445520581114,
+      "accuracy": 0.04292929292929293,
+      "dice": 0.08713529484180721
+    }
+  },
+  "v9_base": {
+    "per_fold": {
+      "f1": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f2": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": true
+      },
+      "f3": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": true
+      },
+      "f4": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.3,
+        "z3d": true
+      }
+    },
+    "on_all_folds": {
+      "min_area": 80.0,
+      "max_area": null,
+      "ring": 0.3,
+      "z3d": true
+    },
+    "on_all_folds_score": {
+      "tp": 75,
+      "fp": 427,
+      "fn": 299,
+      "ptp": 22279,
+      "pfp": 53413,
+      "pfn": 49542,
+      "slices": 282,
+      "gt_slices": 115,
+      "found_slices": 87,
+      "false_slices": 34,
+      "precision": 0.14940239043824702,
+      "recall": 0.20053475935828877,
+      "f1": 0.17123287671232876,
+      "accuracy": 0.09363295880149813,
+      "dice": 0.3020615132225634
+    }
+  },
+  "union": {
+    "per_fold": {
+      "f1": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f2": {
+        "min_area": 80.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f3": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      },
+      "f4": {
+        "min_area": 40.0,
+        "max_area": null,
+        "ring": 0.5,
+        "z3d": true
+      }
+    },
+    "on_all_folds": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "on_all_folds_score": {
+      "tp": 126,
+      "fp": 661,
+      "fn": 248,
+      "ptp": 27784,
+      "pfp": 72101,
+      "pfn": 44037,
+      "slices": 282,
+      "gt_slices": 115,
+      "found_slices": 98,
+      "false_slices": 46,
+      "precision": 0.16010165184243966,
+      "recall": 0.33689839572192515,
+      "f1": 0.21705426356589147,
+      "accuracy": 0.12173913043478261,
+      "dice": 0.32362293688048177
+    }
+  }
+}

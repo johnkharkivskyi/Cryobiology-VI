@@ -1,0 +1,24 @@
+v8_all   plain F1 0.099 (P 0.06 R 0.33) | +post nested F1 0.143 (P 0.11 R 0.20, Dice 0.27) | best on all folds {'min_area': 40.0, 'max_area': None, 'ring': 0.5, 'z3d': True}
+v8_base  plain F1 0.095 (P 0.06 R 0.33) | +post nested F1 0.199 (P 0.17 R 0.23, Dice 0.32) | best on all folds {'min_area': 40.0, 'max_area': None, 'ring': 0.5, 'z3d': True}
+v8_ch2   plain F1 0.141 (P 0.11 R 0.19) | +post nested F1 0.142 (P 0.14 R 0.14, Dice 0.20) | best on all folds {'min_area': 10.0, 'max_area': None, 'ring': 0.5, 'z3d': True}
+v8_px15  plain F1 0.060 (P 0.08 R 0.05) | +post nested F1 0.063 (P 0.36 R 0.03, Dice 0.08) | best on all folds {'min_area': 80.0, 'max_area': None, 'ring': 0.3, 'z3d': False}
+v9_base  plain F1 0.098 (P 0.06 R 0.31) | +post nested F1 0.147 (P 0.14 R 0.16, Dice 0.27) | best on all folds {'min_area': 80.0, 'max_area': None, 'ring': 0.3, 'z3d': True}
+union    plain F1 0.099 (P 0.06 R 0.46) | +post nested F1 0.195 (P 0.15 R 0.27, Dice 0.32) | best on all folds {'min_area': 40.0, 'max_area': None, 'ring': 0.5, 'z3d': True}
+classical {'tp': 90, 'fp': 811, 'fn': 284, 'ptp': 31095, 'pfp': 238879, 'pfn': 40726, 'slices': 282, 'gt_slices': 115, 'found_slices': 93, 'false_slices': 49, 'precision': 0.1, 'recall': 0.241, 'f1': 0.141, 'accuracy': 0.076, 'dice': 0.182}
+v7 final 0.0 0 128 374
+chosen: union
+                                          system   tp    fp   fn  precision  recall     f1  accuracy   dice
+0                               InstanSeg v8 all  124  2016  250      0.058   0.332  0.099     0.052  0.256
+1                        InstanSeg v8 all + post   76   614  298      0.110   0.203  0.143     0.077  0.269
+2                              InstanSeg v8 base  122  2073  252      0.056   0.326  0.095     0.050  0.264
+3                       InstanSeg v8 base + post   86   406  288      0.175   0.230  0.199     0.110  0.324
+4                               InstanSeg v8 ch2   72   572  302      0.112   0.193  0.141     0.076  0.219
+5                        InstanSeg v8 ch2 + post   54   331  320      0.140   0.144  0.142     0.077  0.204
+6                              InstanSeg v8 px15   18   208  356      0.080   0.048  0.060     0.031  0.037
+7                       InstanSeg v8 px15 + post   13    23  361      0.361   0.035  0.063     0.033  0.076
+8                              InstanSeg v9 base  117  1892  257      0.058   0.313  0.098     0.052  0.234
+9                       InstanSeg v9 base + post   59   371  315      0.137   0.158  0.147     0.079  0.268
+10          InstanSeg union of v8 base + v9 base  171  2899  203      0.056   0.457  0.099     0.052  0.234
+11   InstanSeg union of v8 base + v9 base + post  101   561  273      0.153   0.270  0.195     0.108  0.319
+12         classical (dark spots in live tissue)   90   811  284      0.100   0.241  0.141     0.076  0.182
+13  v7 final model (large cores, old annotation)    0   128  374      0.000   0.000  0.000     0.000  0.003
