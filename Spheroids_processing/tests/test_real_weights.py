@@ -24,6 +24,13 @@ def synthetic_composite(size=512, seed=0):
 
 
 class RealWeightsTest(unittest.TestCase):
+    def test_torch_still_has_torchscript(self):
+        import torch
+
+        self.assertTrue(hasattr(torch.jit, "load"),
+                        f"torch {torch.__version__} has no torch.jit.load: InstanSeg (cell size in get_cell_size.py, the "
+                        "InstanSeg dead-zone model) cannot load its models; keep torch below 2.16 in requirements.txt")
+
     def test_unet_loads_and_predicts(self):
         if str(UNET_CODE_DIR) not in sys.path:
             sys.path.insert(0, str(UNET_CODE_DIR))

@@ -12,12 +12,14 @@ Steps:
 import argparse
 import fnmatch
 import importlib.util
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+IN_CI = os.environ.get("GITHUB_ACTIONS") == "true"
 
 MAX_MB = 10
 ALLOWED_LARGE = {
@@ -27,16 +29,33 @@ ALLOWED_LARGE = {
 FORBIDDEN = ["*.lsm", "*.czi", "Spheroids.zip", "kaggle.json", "access_token*", ".env", "*-sa.json"]
 
 
-def run(cmd, cwd=ROOT):
+def annotate(title, text, lines=40):
+    """In GitHub Actions: an error annotation with the last `lines` lines of `text`. The public API shows
+    annotations to anyone, while the job log needs admin rights on the repository."""
+    if not IN_CI:
+        return
+    tail = "\n".join(text.rstrip().splitlines()[-lines:])
+    msg = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title={title}::{msg}", flush=True)
+
+
+def run(cmd, title, cwd=ROOT):
     print("$", " ".join(str(c) for c in cmd), flush=True)
-    return subprocess.run(cmd, cwd=cwd).returncode == 0
+    if not IN_CI:
+        return subprocess.run(cmd, cwd=cwd).returncode == 0
+    res = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace")
+    print(res.stdout, end="", flush=True)
+    if res.returncode != 0:
+        annotate(title, res.stdout)
+    return res.returncode == 0
 
 
 def lint():
     if importlib.util.find_spec("ruff") is None:
         print("ruff is not installed: python -m pip install -r requirements-dev.txt")
         return False
-    return run([sys.executable, "-m", "ruff", "check", "."])
+    return run([sys.executable, "-m", "ruff", "check", "."], "check.py lint")
 
 
 def hygiene():
@@ -56,11 +75,14 @@ def hygiene():
     for p in problems:
         print("  " + p)
     print(f"{len(problems)} problem(s) in the git index")
+    if problems:
+        annotate("check.py hygiene", "\n".join(problems))
     return not problems
 
 
 def tests():
-    return run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT / "Spheroids_processing")
+    return run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], "check.py tests",
+               cwd=ROOT / "Spheroids_processing")
 
 
 STEPS = {"lint": lint, "hygiene": hygiene, "tests": tests}

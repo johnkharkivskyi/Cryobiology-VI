@@ -36,7 +36,9 @@ README with details; read it before changing that folder.
     the two stored models and run the U-Net on a synthetic slice). Run them after any
     change in `Spheroids_processing/src/` or `dead_zones_unet/dzseg/` (the pipeline imports `dzseg`).
 - **CI** (`.github/workflows/tests.yml`) runs it on every push and pull request, with the pinned requirements and the
-  CPU build of torch. Keep it green.
+  CPU build of torch. Keep it green. The job log needs admin rights on the repository, so `check.py` also writes the
+  tail of a failed step into an error annotation, which anyone can read:
+  `GET https://api.github.com/repos/johnkharkivskyi/Cryobiology-VI/check-runs/<job id>/annotations`.
 - U-Net changes: also `python tools/smoke_test.py --data ../kaggle_data --work <tmp>` in `dead_zones_unet/` (needs the
   Kaggle data, 2–3 min). The full workflow of an experiment is in `dead_zones_unet/README.md`.
 - **Training experiment on Kaggle:** follow `.claude/skills/kaggle-experiment/SKILL.md`, which gives the order of the
@@ -49,8 +51,9 @@ README with details; read it before changing that folder.
 
 - **The data are not in the repository.** 30 stacks `zst_001` … `zst_030`, 402 slices 512×512. They live in public
   Kaggle datasets of the account `dmytrokoziuk` (public since 2026-12-18; no account or token needed).
-  **`python scripts/get_kaggle_data.py`** downloads the sections and annotation v2 into `kaggle_data/` (`--instanseg` also puts the zips where
-  `dead_zones_instanseg` expects them, `--models` adds the InstanSeg runs v7–v9, `--list` describes the datasets).
+  **`python scripts/get_kaggle_data.py`** downloads the sections and annotation v2 into `kaggle_data/`
+  (`--instanseg` also puts the zips where `dead_zones_instanseg` expects them, `--models` adds the InstanSeg runs
+  v7–v9, `--list` describes the datasets).
 - Raw `.lsm` stacks are not on Kaggle; the pipeline needs them in `Spheroids_processing/data/raw_data/`.
 - Annotation v2 of dead zones: 386 zones on 124 slices of 23 stacks, three annotators, every slice reviewed (an empty
   label file means "no zones").
@@ -100,6 +103,9 @@ README with details; read it before changing that folder.
 
 ## Known traps
 
+- torch 2.16 removed `torch.jit` (`load`, `script`, `trace`). InstanSeg needs it for the cell-size model of
+  `get_cell_size.py` and for the InstanSeg dead-zone model, so `requirements.txt` pins `torch<2.16`; a test fails
+  with a clear message if `torch.jit.load` disappears. The U-Net itself works with 2.16.
 - `link_zones_lsm.py` exists three times. The pipeline uses `Spheroids_processing/src/dead_zones/link_zones_lsm.py`;
   the copies in `src/dead_zones/standalone/` and `deadzone_linking/` are older (their READMEs say so).
 - `dead_zones_instanseg/src/stack_report.py` votes over the four v10 InstanSeg models, which come from a Kaggle kernel
