@@ -66,6 +66,7 @@ It also reads `report/deploy_setting_single.json`. Keep these functions and that
 | `tools/bench_infer.py` | Inference time per slice and for all 402 slices. |
 | `tools/annotation_stats.py` | Annotation properties: per-annotator zone counts and sizes; sensitivity of IoU to 1-2 px boundary shifts. |
 | `tools/min_zone_area.py` | Instance F1 when small zones are dropped. |
+| `tools/smoothing_check.py` | Instance and pixel metrics when the probability map is smoothed before the threshold, and with 8-connected components (`experiments/smoothing_check.csv`). |
 | `tools/report_figures.py` | Figures and tables of `report/`. |
 | `tools/note_figures.py` | Ukrainian figures and tables for section 5 of the explanatory note (`report/note_uk/`). |
 | `tools/note_section5_docx.py` | Builds a .docx of section 5 from `report/note_uk/section5_uk.md`, cloning the formatting of a .docx export of the note. |

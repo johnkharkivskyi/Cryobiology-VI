@@ -311,3 +311,38 @@ Conclusions:
 - **B (redefinition).** Dropping small zones from the annotation too raises F1 to 0.45 (X = 40) and 0.48-0.52 (X = 80-160). The U-Net stays about 2x ahead of InstanSeg.
 - **Recall stays low even for large zones**: 0.41 for zones >= 160 um^2. So the misses are not only tiny gaps.
 - Whether zones below e.g. 40 um^2 (diameter about 7 um, smaller than a cell) count as dead zones is for the team to decide. If they do not, the next step is to retrain on the filtered annotation, not only to filter at evaluation.
+
+### Smoothing the probability map before the threshold; 8-connectivity (2026-12-18)
+
+Question: does one convolution over the probability map before the threshold and `ndi.label` help?
+
+Setup:
+- The saved cross-validated maps of the three seeds of the base recipe.
+- The team's protocol, with the nested choice of threshold and post-processing.
+- Kaggle CPU kernel `cryo6-dzseg-smooth`, script `tools/smoothing_check.py`, rows in `smoothing_check.csv`.
+
+Smoothing variants:
+- `box3`: 3x3 mean;
+- `g1`, `g2`: Gaussian, sigma 1 or 2 px of the 512 x 512 grid;
+- `g1um`, `g2um`: sigma 1 or 2 um, so the same physical width on every stack;
+- `conn8`: 8-connected components instead of the default 4, without smoothing.
+
+| Variant | F1, seed 42 | F1, seed 7 | F1, seed 13 | F1 mean | F1@0.3 mean | Pixel Dice mean | Zones (TP + FP) mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none (reference) | 0.373 | 0.381 | 0.402 | **0.385** | 0.464 | 0.494 | 261 |
+| box3 | 0.378 | 0.354 | 0.387 | 0.373 | 0.453 | 0.480 | 262 |
+| g1 | 0.384 | 0.343 | 0.383 | 0.370 | 0.450 | 0.478 | 245 |
+| g1um | 0.371 | 0.374 | 0.405 | 0.383 | 0.455 | 0.484 | 254 |
+| g2 | 0.339 | 0.330 | 0.341 | 0.337 | 0.425 | 0.471 | 250 |
+| g2um | 0.362 | 0.357 | 0.365 | 0.361 | 0.441 | 0.470 | 235 |
+| conn8 | 0.373 | 0.381 | 0.402 | 0.385 | 0.464 | 0.494 | 261 |
+
+Seed 13 scores 0.402 here against 0.379 locally. This is the Kaggle environment effect described in the summary (newer OpenCV), so compare the variants only within this table.
+
+Conclusions:
+- **Smoothing does not help.**
+  - Light smoothing (`box3`, `g1`, `g1um`) is at or below the reference: -0.002 to -0.015 mean F1, within the seed noise.
+  - Sigma 2 px / 2 um is clearly worse: -0.024 to -0.048.
+  - Pixel Dice drops with every smoothing variant (0.494 -> 0.470-0.484).
+  - Likely reason: the maps are already smooth. They are upsampled from the 0.6 um model grid and averaged over 8x TTA. Further blurring lowers the peak of small zones (median 112 px, radius about 6 px) below the threshold and merges neighbours.
+- **8-connectivity changes nothing.** TP, FP and FN are identical for all three seeds: after the threshold, no component touches another only at a corner.
