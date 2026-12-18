@@ -1,0 +1,88 @@
+# AGENTS.md — Cryobiology VI
+
+Student project of NTU "KhPI" (autumn 2026). Input: confocal Z-stacks of cell spheroids (Zeiss LSM 510, `.lsm`;
+channels green = live cells, red = dead nuclei, grey = transmitted light). Two tasks:
+
+1. **Cell count** of a spheroid from the section areas and the cell size, with its spread (section 4 of the
+   explanatory note).
+2. **Necrotic (dead) zones**: are there any, how many, their area and volume (section 5).
+
+The explanatory note itself (Ukrainian) is a Google Doc outside this repository. Each folder below has its own
+README with details; read it before changing that folder.
+
+## Layout
+
+| Path | What it is | Status |
+| --- | --- | --- |
+| `Spheroids_processing/` | The pipeline: `.lsm` → channels and spheroid masks → volume and cell count → dead zones (U-Net) → reports, 3D | Main code. Run and test here. Guide in Ukrainian: `GUIDE.md` |
+| `dead_zones_unet/` | U-Net for dead zones: training (Kaggle only), inference, metrics, report, section 5 figures | The model the pipeline uses |
+| `dead_zones_instanseg/` | InstanSeg baseline that came before the U-Net: training notebook, benchmarks v8 / v10, pixel metrics | Baseline and history; the pipeline uses it only with `--deadzone-model instanseg` |
+| `cell_count_theory/` | Theory of the cell-count estimate (Ukrainian) and its checks (Russian) | Documents only, no runnable code |
+| `deadzone_linking/` | Standalone linking of 2D zones across slices | Older copy of `Spheroids_processing/src/dead_zones/standalone/`; do not edit |
+
+## Setup and checks
+
+- Python 3.11. `requirements.txt` pins exact versions; the tests also pass with older ones (checked with numpy 1.26,
+  torch 2.7 CPU).
+- Install: `cd Spheroids_processing && python -m pip install -r requirements.txt`.
+- **Tests: `cd Spheroids_processing && python -m unittest discover -s tests`** — about 20 s on CPU. They need no
+  data, no GPU and no network. Run them after any change in `Spheroids_processing/src/` or `dead_zones_unet/dzseg/`
+  (the pipeline imports `dzseg`).
+- U-Net changes: also `python tools/smoke_test.py --data <kaggle data> --work <tmp>` in `dead_zones_unet/` (needs the
+  Kaggle datasets, 2–3 min). The full workflow of an experiment is in `dead_zones_unet/README.md`.
+- Full run on real data: `cd Spheroids_processing && python -m src.run_pipeline --start 1 --end 30`
+  (`--deadzone-device cpu` without a GPU).
+
+## Data and weights
+
+- **The data are not in the repository.** 30 stacks `zst_001` … `zst_030`, 402 slices 512×512. They live in private
+  Kaggle datasets of the account `dmytrokoziuk` (`cryo6-dead-zones`, `cryo6-dead-zones-labels-v2`, see
+  `dead_zones_unet/README.md`); ask the team for access. Raw `.lsm` go to `Spheroids_processing/data/raw_data/`.
+- Annotation v2 of dead zones: 386 zones on 124 slices of 23 stacks, three annotators, every slice reviewed (an empty
+  label file means "no zones").
+- The 10 low-dye stacks (009, 010, 011, 012, 013, 017, 024, 026, 027, 028) are excluded from training and evaluation.
+- Weights stored in git: `Spheroids_processing/models/dead_zones_unet.pt` (49 MB) and `dead_zones_instanseg.pth`
+  (15 MB). All other weights stay in the outputs of the Kaggle kernels. Do not add more large binaries.
+- **Training runs on Kaggle only** (free account, 2× T4). Locally: tests, smoke tests and CPU evaluation.
+
+## Rules
+
+- Do not change the evaluation protocol: the folds in `dead_zones_unet/dzseg/data.py` (`FOLDS`, `VAL`), matching at
+  IoU ≥ 0.5 with TP / FP / FN summed over slices, nested choice of post-processing. All reported numbers depend on it.
+- Never edit `dz_eval.py`. `dead_zones_unet/dzseg/dz_eval.py` and `dead_zones_instanseg/notebooks/dz_eval.py` are
+  verbatim copies of the team's metric module and must stay identical (a test checks this).
+- `dead_zones_unet/report/deploy_setting_single.json` (threshold 0.5, min area 40 µm²) is read by the pipeline.
+  Change it only together with a new evaluation.
+- Never edit `dead_zones_unet/kaggle/<slug>/` by hand: change `dzseg/` or `configs/` and rebuild with
+  `tools/build_kernel.py`.
+- Never commit data, generated results, Kaggle or Google tokens.
+- Changes go through a branch and a pull request to `main`.
+
+## Conventions
+
+- Slice names: `zst_XXX_YYY` (stack, slice from 001) in every file name and table.
+- Units: µm. The voxel size differs between stacks (dx 0.59–2.49 µm, dz 8–13.75 µm): read it from the `.lsm`
+  metadata or `voxel_size_zst_XXX.txt`, never hardcode it.
+- Language: code, comments and READMEs in English; pipeline log messages and the note in Ukrainian.
+- A new experiment result goes into `dead_zones_unet/experiments/results.csv` and, with its conclusion, into
+  `experiments/RESULTS.md`, including negative results.
+
+## Where the reported numbers come from
+
+| In the note | Source |
+| --- | --- |
+| Section 5: tables, figures, text | `dead_zones_unet/report/note_uk/` (`section5_uk.md`, `tables/`, `fig/`), built by `dead_zones_unet/tools/note_figures.py` |
+| U-Net experiments (variants tried) | `dead_zones_unet/experiments/RESULTS.md`, `results.csv` |
+| InstanSeg systems, pixel metrics | `dead_zones_instanseg/results/benchmark_v10/systems.csv`, `results/pixel_metrics/` |
+| Section 4: theory and its corrections | `cell_count_theory/` |
+| Section 4: counts per stack | output of `Spheroids_processing` (`data/results/`, not stored) |
+
+## Known traps
+
+- `link_zones_lsm.py` exists three times. The pipeline uses `Spheroids_processing/src/dead_zones/link_zones_lsm.py`;
+  the copies in `src/dead_zones/standalone/` and `deadzone_linking/` are older.
+- `dead_zones_unet/report/tables/` and `report/note_uk/tables/` partly hold the same files; the note uses `note_uk/`.
+- The OpenCV version changes the rasterised ground truth (`cv2.fillPoly`) by up to 0.7% of pixels, and F1 by up to
+  about 0.02. Compare systems only within one environment.
+- `cell_count_theory/verification/*.md` cite scripts and paths of the authors' workspace (`task1_cell_count/…`,
+  `scratchpad/…`). Those are not in this repository.
