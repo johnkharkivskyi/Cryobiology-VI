@@ -11,3 +11,5 @@ These are the documents behind section 4 of the explanatory note. The code that 
 | `verification/B_stereology.md`, `verification/B_tables.md` | Monte Carlo check of the 2D-to-3D corrections and estimators on simulated sections. |
 | `verification/C_literature.md` | Literature check of the assumptions. |
 | `verification/D_data.md`, `verification/D_volume_log.txt` | Input numbers of the theory checked on the real stacks: spheroid volume, cell area, CV_D. |
+
+The `verification/` reports and the two Russian documents were written in the authors' working folder. They cite scripts and paths from it (`task1_cell_count/...`, `scratchpad/...`) that are not part of this repository; read those references as provenance, not as files to look for.

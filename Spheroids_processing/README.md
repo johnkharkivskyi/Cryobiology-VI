@@ -14,9 +14,8 @@
 - `data/raw_data/` — raw microscopy inputs.
 - `data/processed_data/` — exported channels, masks, and voxel metadata.
 - `data/results/` — generated reports, masks, and logs.
-- `main.ipynb`, `main_commented.ipynb` — examples for interactive use.
 - `tests/` — focused automated tests.
-- `docs/ИНСТРУКЦИЯ.md` — detailed usage instructions.
+- `GUIDE.md` — detailed usage instructions (Ukrainian).
 
 Microscopy inputs, intermediate images, local model weights, and generated results are
 stored under `data/`. Their folder structure is retained with `.gitkeep` files,
