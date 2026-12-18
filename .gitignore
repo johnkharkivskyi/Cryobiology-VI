@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Credentials: never commit Kaggle or Google keys and tokens
+.env
+kaggle.json
+access_token*
+
+# Data and generated outputs (the data live in private Kaggle datasets)
+/Data/
+*.lsm
+dead_zones_instanseg/InstanSeg_training/kaggle_upload/
+dead_zones_instanseg/InstanSeg_training/runs/
+/work/

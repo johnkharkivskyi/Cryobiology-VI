@@ -1,5 +1,7 @@
 # 3D Spheroid Dead-Zone Linking & Quantification
 
+> **Older copy, do not edit.** The pipeline uses `Spheroids_processing/src/dead_zones/link_zones_lsm.py`. This folder and `Spheroids_processing/src/dead_zones/standalone/` are earlier standalone versions of the same zone-linking code; change the pipeline copy instead.
+
 Tools for 3D reconstruction, graph-based slice linking, and volumetric quantification of necrotic/dead zones in 3D spheroid `.lsm` z-stacks.
 
 ## Repository Structure

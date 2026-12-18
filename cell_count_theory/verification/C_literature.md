@@ -1,5 +1,7 @@
 # Fork C — литературная проверка допущений теоретического документа
 
+> Repository note: paths such as `task1_cell_count/...` and `scratchpad/...` below are from the authors' working folder. Those scripts and files are not in this repository.
+
 Документ: `task1_cell_count/theory/Теорія_оцінки_кількості_клітин_у_сфероїді_розподіл,_шари,_похибки.md`.
 Пометки: **[источник]** — факт из увиденного источника; **[расчёт]** — моя арифметика на основе
 источников; **[не проверено]** — встречено только во вторичных пересказах/сниппетах.

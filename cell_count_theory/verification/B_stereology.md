@@ -1,5 +1,7 @@
 # Форк B — Монте-Карло-проверка 2D→3D поправок и оценщиков
 
+> Repository note: paths such as `task1_cell_count/...` and `scratchpad/...` below are from the authors' working folder. Those scripts and files are not in this repository.
+
 **Вопрос.** Дают ли поправки из теоретического документа (Вікселл $\bar D_{3D}\approx\frac4\pi\bar d_{2D}$,
 Аберкромбі $N_{3D}=N_{2D,sum}\cdot h/(\bar D_{3D}+t)$), его сценарии А/Б и baseline-оценщик
 `count_cells.py` ($\sum_i \mathrm{round}(S_i/A_{cell})$, $A_{cell}$ — среднее площадей объектов InstanSeg в окне

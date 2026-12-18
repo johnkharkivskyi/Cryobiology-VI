@@ -1,5 +1,7 @@
 # Fork A — проверка математики теоретического документа
 
+> Repository note: paths such as `task1_cell_count/...` and `scratchpad/...` below are from the authors' working folder. Those scripts and files are not in this repository.
+
 Объект: `task1_cell_count/theory/Теорія_оцінки_кількості_клітин_у_сфероїді_розподіл,_шари,_похибки.md`
 Скрипты (Python 3.11, numpy/scipy, env `cellscounterv3`, фиксированные seed):
 `task1_cell_count/src/verification/A_numbers.py`, `A_renewal_mc.py`, `A_window_1d.py`, `A_error_propagation.py`.

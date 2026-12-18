@@ -28,6 +28,10 @@ README with details; read it before changing that folder.
 - **Tests: `cd Spheroids_processing && python -m unittest discover -s tests`** — about 20 s on CPU. They need no
   data, no GPU and no network. Run them after any change in `Spheroids_processing/src/` or `dead_zones_unet/dzseg/`
   (the pipeline imports `dzseg`).
+- **Lint: `ruff check .`** from the repository root. `ruff.toml` selects syntax errors and undefined names only and
+  skips notebooks; do not widen it in a PR that also changes code.
+- **CI** (`.github/workflows/tests.yml`) runs the tests and the lint on every push and pull request, with the
+  pinned `requirements.txt` and the CPU build of torch. Keep it green.
 - U-Net changes: also `python tools/smoke_test.py --data <kaggle data> --work <tmp>` in `dead_zones_unet/` (needs the
   Kaggle datasets, 2–3 min). The full workflow of an experiment is in `dead_zones_unet/README.md`.
 - Full run on real data: `cd Spheroids_processing && python -m src.run_pipeline --start 1 --end 30`
@@ -55,15 +59,18 @@ README with details; read it before changing that folder.
   Change it only together with a new evaluation.
 - Never edit `dead_zones_unet/kaggle/<slug>/` by hand: change `dzseg/` or `configs/` and rebuild with
   `tools/build_kernel.py`.
-- Never commit data, generated results, Kaggle or Google tokens.
-- Changes go through a branch and a pull request to `main`.
+- Never commit data, generated results, Kaggle or Google tokens (`.gitignore` covers the usual places).
+- Changes go through a branch and a pull request to `main`; the PR template lists the checks.
+- Keep this file current: if a change moves folders, changes a command or adds a rule or a trap, update `AGENTS.md`
+  in the same pull request.
 
 ## Conventions
 
 - Slice names: `zst_XXX_YYY` (stack, slice from 001) in every file name and table.
 - Units: µm. The voxel size differs between stacks (dx 0.59–2.49 µm, dz 8–13.75 µm): read it from the `.lsm`
   metadata or `voxel_size_zst_XXX.txt`, never hardcode it.
-- Language: code, comments and READMEs in English; pipeline log messages and the note in Ukrainian.
+- Language: new code, comments and READMEs in English; pipeline log messages and the note in Ukrainian. Some earlier
+  documents are in Ukrainian or Russian; the folder READMEs say which.
 - A new experiment result goes into `dead_zones_unet/experiments/results.csv` and, with its conclusion, into
   `experiments/RESULTS.md`, including negative results.
 
@@ -80,7 +87,9 @@ README with details; read it before changing that folder.
 ## Known traps
 
 - `link_zones_lsm.py` exists three times. The pipeline uses `Spheroids_processing/src/dead_zones/link_zones_lsm.py`;
-  the copies in `src/dead_zones/standalone/` and `deadzone_linking/` are older.
+  the copies in `src/dead_zones/standalone/` and `deadzone_linking/` are older (their READMEs say so).
+- `dead_zones_instanseg/src/stack_report.py` votes over the four v10 InstanSeg models, which come from a Kaggle kernel
+  output. `Spheroids_processing/models/dead_zones_instanseg.pth` is only one of them (`final_base_v1`).
 - `dead_zones_unet/report/tables/` and `report/note_uk/tables/` partly hold the same files; the note uses `note_uk/`.
 - The OpenCV version changes the rasterised ground truth (`cv2.fillPoly`) by up to 0.7% of pixels, and F1 by up to
   about 0.02. Compare systems only within one environment.

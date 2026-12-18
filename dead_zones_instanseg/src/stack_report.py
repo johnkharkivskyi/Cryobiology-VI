@@ -24,8 +24,10 @@ stacks the models find many false zones (all 10 weakly stained stacks are below 
 zst_014, 015, 016, 018, 025 - on which the cross-validation F1 was lower than on the other 15). The quality of the
 system on normal stacks: see final_system.json ("cv" - cross-validation numbers).
 
-Usage (workspace root; environment with the pinned InstanSeg fork, e.g. the one of the report notebook):
-  python -I dead_zones_instanseg/src/stack_report.py --lsm Data/Spheroids_processing/raw_data/zst_001.lsm --out work/dz_report
+Usage (repository root; environment with the pinned InstanSeg fork, e.g. the one of the report notebook).
+The four models are read from InstanSeg_training/runs/dead_zones_v10/models_only_dead_zones_v10.zip, an output
+of the Kaggle kernel cryo6-instanseg-dead-zones (run v10); it is not stored in the repository.
+  python -I dead_zones_instanseg/src/stack_report.py --lsm Spheroids_processing/data/raw_data/zst_001.lsm --out work/dz_report
   python -I dead_zones_instanseg/src/stack_report.py --dataset dead_zones_instanseg/InstanSeg_training/kaggle_upload/cryo6_dead_zones.zip \
       --labels dead_zones_instanseg/InstanSeg_training/kaggle_upload/cryo6_dead_zones_labels_v2.zip --stacks zst_004,zst_023 --out work/dz_report
 """
