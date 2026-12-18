@@ -1,0 +1,51 @@
+{
+  "variant": "vote2of4",
+  "run": "dead_zones_v8+dead_zones_v9+dead_zones_v10+dead_zones_v10",
+  "model_variant": "vote 2 of v8_base+v9_base+v10_base_s7+v10_base_s13",
+  "post_per_fold": {
+    "f1": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "f2": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "f3": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.3,
+      "z3d": true
+    },
+    "f4": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    }
+  },
+  "post_final": {
+    "min_area": 40.0,
+    "max_area": null,
+    "ring": 0.5,
+    "z3d": true
+  },
+  "nested_cv": {
+    "tp": 114,
+    "fp": 454,
+    "fn": 260,
+    "precision": 0.2007042253521127,
+    "recall": 0.3048128342245989,
+    "f1": 0.24203821656050956,
+    "accuracy": 0.13768115942028986,
+    "dice": 0.3595827584638477,
+    "gt_slices": 115,
+    "found_slices": 96,
+    "false_slices": 37,
+    "slices": 282
+  }
+}

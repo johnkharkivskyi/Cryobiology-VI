@@ -1,0 +1,51 @@
+{
+  "variant": "union",
+  "run": "dead_zones_v8+dead_zones_v9",
+  "model_variant": "v8_base+v9_base",
+  "post_per_fold": {
+    "f1": {
+      "min_area": 80.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "f2": {
+      "min_area": 80.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "f3": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    },
+    "f4": {
+      "min_area": 40.0,
+      "max_area": null,
+      "ring": 0.5,
+      "z3d": true
+    }
+  },
+  "post_final": {
+    "min_area": 40.0,
+    "max_area": null,
+    "ring": 0.5,
+    "z3d": true
+  },
+  "nested_cv": {
+    "tp": 101,
+    "fp": 561,
+    "fn": 273,
+    "precision": 0.15256797583081572,
+    "recall": 0.2700534759358289,
+    "f1": 0.19498069498069498,
+    "accuracy": 0.10802139037433155,
+    "dice": 0.3185244831062446,
+    "gt_slices": 115,
+    "found_slices": 93,
+    "false_slices": 44,
+    "slices": 282
+  }
+}
