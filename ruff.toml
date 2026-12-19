@@ -1,0 +1,6 @@
+# Minimal lint shared by CI and local runs: syntax errors and undefined names only.
+# Notebooks are skipped: the generated Kaggle notebooks embed the package through %%writefile cells.
+extend-exclude = ["*.ipynb"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

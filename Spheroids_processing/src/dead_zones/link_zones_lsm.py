@@ -182,7 +182,7 @@ def load_instanseg_model(weights_path: Union[str, Path],
     if not w_path.exists():
         raise FileNotFoundError(f"Не знайдено ваги моделі: {w_path}")
 
-    ckpt = torch.load(str(w_path), map_location="cpu", weights_only=False)
+    ckpt = torch.load(str(w_path), map_location="cpu", weights_only=True)  # tensors and plain types only
     sd = ckpt["model_state_dict"] if "model_state_dict" in ckpt else ckpt
 
     unet = InstanSeg_UNet(

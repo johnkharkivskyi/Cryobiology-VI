@@ -60,7 +60,7 @@ from src.dead_zones.link_zones_lsm import link_zones_graph  # noqa: E402
 from src.project_paths import PROCESSED_DATA_DIR, RESULTS_DIR, UNET_CODE_DIR, UNET_WEIGHTS_PATH  # noqa: E402
 
 # Stacks with too little dye: excluded from the evaluation of the model, so its output there is unverified.
-LOW_DYE_STACKS = {"009", "010", "011", "012", "013", "017", "024", "026", "027", "028"}
+from src.stack_quality import LOW_DYE_STACKS  # noqa: E402
 MAX_GAP = int(LINK_CONFIG.get("max_gap", 1))
 MIN_OVERLAP_PX = int(LINK_CONFIG.get("min_overlap_px", 1))
 MIN_OVERLAP_FRAC = float(LINK_CONFIG.get("min_overlap_frac", 0.0))

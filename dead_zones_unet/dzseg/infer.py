@@ -77,7 +77,7 @@ def load_probs(path):
 
 def load_model(ckpt_path, device="cpu"):
     """Checkpoint saved by train.py -> (network in eval mode, job config)."""
-    ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+    ck = torch.load(ckpt_path, map_location=device, weights_only=True)  # tensors and plain types only, no pickled code
     cfg = ck["cfg"]
     net = M.build(cfg, D.Data.n_channels(cfg["inputs"]), pretrained=False)
     net.load_state_dict({k: v.float() for k, v in ck["state_dict"].items()})

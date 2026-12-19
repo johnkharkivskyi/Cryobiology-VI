@@ -26,7 +26,7 @@
 | `runs/dead_zones_v8/`, `runs/dead_zones_v9/`, `runs/dead_zones_v9_final/` | запуски на разметке v2: `models_only_*.zip` (веса, `jobs.json` с настройками и статусом каждой модели, `training_log.csv`), `infer_*.zip` (предсказания каждой модели на 402 срезах, `<модель>/<срез>.npz` с `lab0`), `dead_zones_results_*.zip`, лог Kaggle, копия ноутбука |
 | `runs/dead_zones_v5/`, `runs/dead_zones_v6/`, `runs/dead_zones_v7/`, `runs/dead_zones_v7_final/` | скачанные с Kaggle результаты запусков: `dead_zones_results_*.zip` (метрики, таблицы, картинки, маски), `models_only_*.zip` (веса всех моделей), `infer_*.zip` (v7: предсказания каждой модели на 402 срезах, `<модель>/<срез>.npz` с `lab0` и `votes`), лог Kaggle. В `runs/dead_zones_v6/` — ещё ноутбук, которым сделан v6 |
 
-На Kaggle (аккаунт `dmytrokoziuk`, всё приватное): датасеты `dmytrokoziuk/cryo6-dead-zones` (версия 2 = с
+На Kaggle (аккаунт `dmytrokoziuk`; датасеты и ноутбуки публичные с 18.12.2026): датасеты `dmytrokoziuk/cryo6-dead-zones` (версия 2 = с
 каналами), `dmytrokoziuk/cryo6-dead-zones-labels-v2` (разметка v2) и `dmytrokoziuk/cryo6-dead-zones-extras` (только
 v7), ноутбук `dmytrokoziuk/cryo6-instanseg-dead-zones` (версия 5 = запуск v6, 6 = v7, 7 = v7_final, 8 = v8, 9 = v9,
 10 = v9_final, 11 = v10), CPU-вариант для проверки `dmytrokoziuk/cryo6-instanseg-smoke` (7, 8 — проверка ноутбука v8 и его

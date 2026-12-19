@@ -1,5 +1,7 @@
 # D2 — Проверка входных чисел теории на реальных данных
 
+> Repository note: paths such as `task1_cell_count/...` and `scratchpad/...` below are from the authors' working folder. Those scripts and files are not in this repository.
+
 Как проверялось: собственная реализация алгоритма масок (`get_masks.py`) и логики
 `count_cells.py`, написанная по чтению кода (чужие скрипты не запускались и не
 импортировались). InstanSeg не запускался. Данные: стеки zst_001, zst_003, zst_006 из

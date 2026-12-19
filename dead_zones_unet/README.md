@@ -75,11 +75,11 @@ It also reads `report/deploy_setting_single.json`. Keep these functions and that
 | `report/` | Preliminary course report (`preliminary_report.md`, Russian), its figures and tables, `deploy_setting_single.json`. `note_uk/`: section 5 of the explanatory note (Ukrainian md, figures, tables). |
 
 Not stored here:
-- The data. It lives in private Kaggle datasets, listed below.
+- The data. It lives in public Kaggle datasets, listed below; `python ../scripts/get_kaggle_data.py` downloads them.
 - The weights of all other trained models. They stay in the outputs of the Kaggle kernels.
 - The generated masks and overlays of all 402 sections.
 
-## Data (Kaggle datasets, private, owner `dmytrokoziuk`)
+## Data (Kaggle datasets, public since 2026-12-18, owner `dmytrokoziuk`)
 
 | Kaggle id | Content |
 | --- | --- |
